@@ -4,7 +4,7 @@
 
 ### Browser client — `cd web && npm test`
 
-Eleven tests covering the jitter buffer, the one component whose correctness
+Twenty-three tests covering the jitter buffer and the bitrate control loop, the one component whose correctness
 cannot be judged from the UI (a bug there is an occasional click, not a visible
 fault). They run on a synthetic clock, so packet arrival is exact and the
 assertions can be sharp — a live server's own timing jitter would mask the
@@ -23,6 +23,17 @@ faults these are looking for.
 | deep buffering not mistaken for a stall | The Resilient preset is silently undone |
 | raising the target refills | A deeper preset quietly does nothing |
 | lowering the target keeps playing | Switching presets while listening causes a gap |
+| starts and stays at the ceiling | Quality is taken away without cause |
+| backs off on packet loss | Congestion is never acted on |
+| one underrun tolerated, two not | Every buffer wobble drops quality |
+| never sinks below the floor | Adaptation drifts toward zero |
+| recovers to the ceiling, stops there | A blip permanently degrades the stream |
+| recovery slower than back-off | Probing re-causes the congestion it is testing |
+| finds a marginal link's capacity | Audible quality pumping |
+| probes taper off on a capped link | A limited link is disturbed forever |
+| climbs back when a link recovers | Backing off becomes a one-way door |
+| ignores sub-threshold changes | Encoder restarts, and gaps, chasing noise |
+| preset change resets adaptation | A new preset inherits the old one's degradation |
 
 The tests import the **compiled** artifact from `assets/web/js/`, so what is
 tested is exactly what ships in the APK.

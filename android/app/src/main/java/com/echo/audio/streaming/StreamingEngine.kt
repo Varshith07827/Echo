@@ -297,8 +297,11 @@ class StreamingEngine(
                 val encoder = opusEncoder
                 if (encoder != null && registry.hasClientsFor(PayloadCodec.OPUS)) {
                     // Applied here, between packets, because this is the only
-                    // coroutine allowed to touch the codec.
-                    if (encoder.currentBitrateBps != desiredOpusBitrateBps) {
+                    // coroutine allowed to touch the codec. Small movements are
+                    // ignored: a restart costs an audible gap, so it must be
+                    // worth making.
+                    val drift = abs(encoder.currentBitrateBps - desiredOpusBitrateBps)
+                    if (drift >= EchoConfig.OPUS_BITRATE_CHANGE_THRESHOLD_BPS) {
                         encoder.changeBitrate(desiredOpusBitrateBps)
                     }
 

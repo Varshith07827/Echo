@@ -50,23 +50,36 @@ Two things went differently from the plan sketched here originally:
 The multi-client policy is as predicted: one encoder at the lowest requested
 bitrate.
 
-## Next: adaptive bitrate
+## Done: adaptive bitrate
 
-The server already knows each client's dropped-packet count and the latency each
-one reports, and the client now reports its underrun and resync counts to itself.
-Feed those into the encoder's bitrate rather than making the user pick — a
-listener wants "it sounds right", not a knob.
+Shipped, and it needed **no protocol change at all** — the client already
+requested a bitrate with `setQuality` and the server already arbitrated between
+listeners, so automatic control is a pure addition to one side.
 
-The presets are the right foundation for this, and the right fallback: automatic
-behaviour that guesses wrong is worse than no automation, so the manual choice
-should stay. The natural shape is for adaptation to move *within* the chosen
-preset's range rather than across presets, so the user's intent is never
-overridden.
+The loop lives on the client, which was not the obvious choice. The phone owns
+the encoder, so a server-side loop looks natural; but the signals that matter are
+per listener, and only the listener observes them. Measured against a mock link
+capped at 64 kbps, it converged from 128 kbps to ~57 kbps in about 20 seconds and
+stayed there, with upward probes becoming steadily rarer.
 
-The signal to drive it from is the client's underrun rate, not the server's
-dropped-packet count. Server-side drops mean the *network* is saturated, which is
-already rare on a LAN; underruns mean the listener is actually hearing gaps,
-which is the thing worth fixing.
+Two things went differently from the plan sketched here:
+
+- **The primary signal is sequence gaps, not underruns.** The roadmap argued for
+  underruns because they are what the listener hears. In practice underruns have
+  causes bitrate cannot fix — main-thread jank, a stalled sender — whereas over
+  TCP a sequence gap can *only* mean the server discarded queued audio for this
+  client. Underruns stayed as corroborating evidence, needing two in a window.
+  Gap detection had been promised in the protocol spec since v1 and never
+  implemented; this is what finally needed it.
+- **Plain AIMD pumps, and had to be fixed.** On a link that is fine at 64 kbps
+  and not at 80, textbook AIMD oscillated between 48 and 64 — a 25 % quality
+  swing every twelve seconds, worse than simply sitting lower. Two changes fixed
+  it: a failed probe reverts to the rate that was working rather than
+  multiplying blindly downward, and each failed probe doubles the wait before the
+  next. A unit test written to catch pumping caught it.
+
+It settles slightly *below* capacity, which is deliberate — sitting exactly at
+the limit means any fluctuation causes loss, so headroom is the point.
 
 ## Smaller, independent improvements
 

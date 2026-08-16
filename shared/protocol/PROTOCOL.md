@@ -72,8 +72,17 @@ both ends removes a per-sample operation from the hot path.
 
 `sequence` lets the client detect loss and reordering. Over TCP neither should
 occur within a connection, so a gap is a real signal — it means the server
-dropped packets under back-pressure (§5). The client reports gaps as
-`droppedPackets` in its stats and does not attempt retransmission.
+dropped packets under back-pressure (§5). The client does not attempt
+retransmission.
+
+This makes gaps an unusually clean congestion signal, and clients are expected
+to use them: unlike the aggregate `droppedPackets` in `stats`, a gap describes
+*this* connection specifically, and on a reliable transport it cannot be
+confused with reordering. Echo's browser client drives its automatic bitrate
+adaptation from it (§4.2).
+
+Because sequence restarts at 0 on every new stream, a receiver must treat an
+implausibly large gap as a restart rather than as loss.
 
 `sequence` and `timestampMs` both reset to 0 whenever a stream starts. They are
 counted **per codec**: a PCM listener and an Opus listener on the same phone each
@@ -233,6 +242,13 @@ what keep it safe to add without a version bump:
 
 An older server ignores the message under the unknown-type rule, and simply
 keeps streaming at its default bitrate.
+
+**Automatic adaptation.** A client may send `setQuality` repeatedly to track
+changing conditions — Echo's browser client re-evaluates every 3 seconds and
+adjusts within the bounds of the user's chosen preset. Servers should therefore
+treat the message as cheap and idempotent, and must apply hysteresis: on Android
+each change restarts `MediaCodec`, so requests differing by less than
+`OPUS_BITRATE_CHANGE_THRESHOLD_BPS` (8 kbps) are ignored rather than acted on.
 
 ### 4.3 Bitrate in `stats`
 

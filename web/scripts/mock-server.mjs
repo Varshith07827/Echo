@@ -29,6 +29,27 @@ const assetRoot = resolve(webRoot, '../android/app/src/main/assets/web');
 
 const PORT = Number(process.env['PORT'] ?? 8080);
 
+/**
+ * Percentage of packets to discard, for exercising the client's loss handling.
+ *
+ * Dropping a packet here means *not sending it while still advancing the
+ * sequence number*, which is precisely what the phone does when a client's
+ * outbound queue overflows (PROTOCOL.md §5). That makes it a faithful way to
+ * test gap detection and automatic bitrate adaptation, neither of which can be
+ * exercised on a healthy loopback connection.
+ *
+ *   MOCK_DROP_PERCENT=3 npm run mock
+ */
+const DROP_PERCENT = Number(process.env['MOCK_DROP_PERCENT'] ?? 0);
+
+/**
+ * Only drop above this bitrate, simulating a link with a real capacity rather
+ * than one that is uniformly broken. Adaptation should find this level.
+ *
+ *   MOCK_LINK_CAPACITY_BPS=64000 MOCK_DROP_PERCENT=5 npm run mock
+ */
+const LINK_CAPACITY_BPS = Number(process.env['MOCK_LINK_CAPACITY_BPS'] ?? 0);
+
 // Must match EchoConfig.kt.
 const SAMPLE_RATE = 48000;
 const CHANNEL_COUNT = 2;
@@ -138,6 +159,7 @@ wss.on('connection', (socket, request) => {
   let sequence = 0;
   let packetsSent = 0;
   let bytesSent = 0;
+  let droppedPackets = 0;
   let bytesAtLastTick = 0;
   const startedAt = Date.now();
 
@@ -191,10 +213,27 @@ wss.on('connection', (socket, request) => {
     frame.writeUInt32BE((Date.now() - startedAt) & 0xffffffff, 8);
     payload.copy(frame, HEADER_BYTES);
 
-    socket.send(frame);
+    // The sequence number advances whether or not the packet goes out — that is
+    // what makes the loss visible to the client as a gap.
     sequence++;
+
+    if (shouldDrop()) {
+      droppedPackets++;
+      return;
+    }
+
+    socket.send(frame);
     packetsSent++;
     bytesSent += frame.length;
+  }
+
+  /** Whether this packet should be discarded, per the configured link model. */
+  function shouldDrop() {
+    if (DROP_PERCENT <= 0) return false;
+    // With a capacity configured, the link only misbehaves above it, so the
+    // client's adaptation has a level to find rather than a uniformly bad path.
+    if (LINK_CAPACITY_BPS > 0 && (effectiveBitrate ?? 0) <= LINK_CAPACITY_BPS) return false;
+    return Math.random() * 100 < DROP_PERCENT;
   }
 
   /*
@@ -239,7 +278,7 @@ wss.on('connection', (socket, request) => {
         packetsSent,
         bytesSent,
         bitrateBps,
-        droppedPackets: 0,
+        droppedPackets,
         clientCount: wss.clients.size,
         // Reported so the client can see what actually took effect, which may
         // differ from what it asked for.

@@ -75,6 +75,17 @@ object EchoConfig {
     const val OPUS_MIN_BITRATE_BPS: Int = 24_000
     const val OPUS_MAX_BITRATE_BPS: Int = 256_000
 
+    /**
+     * Smallest bitrate change worth acting on.
+     *
+     * Every change restarts `MediaCodec`, which costs a short gap in the audio,
+     * so the encoder must not chase small movements. Clients running automatic
+     * adaptation already quantise their requests, but this is the backstop that
+     * matters when several listeners' requests interact — the minimum across
+     * them can otherwise wobble by a few hundred bits per second indefinitely.
+     */
+    const val OPUS_BITRATE_CHANGE_THRESHOLD_BPS: Int = 8_000
+
     /** mDNS service type used for zero-configuration discovery. */
     const val NSD_SERVICE_TYPE: String = "_echo-audio._tcp."
     const val NSD_SERVICE_NAME: String = "Echo"

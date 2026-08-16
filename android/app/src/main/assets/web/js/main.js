@@ -5,6 +5,7 @@
  * the same time. Everything below it stays independently testable:
  * `connection.ts` has no audio, `player.ts` has no network, `ui.ts` has neither.
  */
+import { AdaptiveBitrateController } from './adaptive-bitrate.js';
 import { EchoConnection } from './connection.js';
 import { EchoPlayer } from './audio/player.js';
 import { isOpusDecodeSupported, OpusStreamDecoder } from './audio/opus-decoder.js';
@@ -13,6 +14,17 @@ import { findPreset, loadPresetId, needsReconnect, savePresetId, } from './quali
 import { EchoUi } from './ui.js';
 /** How often the metric readouts refresh. 4 Hz reads as live but stays legible. */
 const METRICS_INTERVAL_MS = 250;
+/**
+ * How often the bitrate control loop evaluates. Long enough for packet loss to
+ * mean something, short enough to stop audible trouble within a few seconds.
+ */
+const ADAPTATION_INTERVAL_MS = 3000;
+/**
+ * Largest sequence gap treated as loss rather than as a stream restart. 500
+ * packets is 10 seconds of audio — far more than any queue can hold, so
+ * anything beyond it is a new stream, not a dropout.
+ */
+const MAX_PLAUSIBLE_GAP_PACKETS = 500;
 class EchoApp {
     ui;
     player = new EchoPlayer();
@@ -40,6 +52,16 @@ class EchoApp {
     /** Codecs this browser can decode, before any preset narrows them. */
     decodableCodecs = [CodecToken[PayloadType.PCM_S16LE]];
     preset = findPreset(loadPresetId());
+    bitrate = new AdaptiveBitrateController({
+        ceilingBps: this.preset.opusBitrateBps ?? 0,
+        floorBps: this.preset.minOpusBitrateBps ?? 0,
+    });
+    /** Last packet sequence seen, for gap detection. Null before the first. */
+    lastSequence = null;
+    /** Packets the server dropped for us since the last evaluation. */
+    lostPackets = 0;
+    /** Underrun count at the last evaluation, for differencing. */
+    lastUnderruns = 0;
     constructor() {
         this.ui = new EchoUi({
             onEnableAudio: () => void this.enableAudio(),
@@ -64,12 +86,43 @@ class EchoApp {
             codecsProvider: () => this.supportedCodecs,
             qualityProvider: () => ({
                 preset: this.preset.id,
-                opusBitrateBps: this.preset.opusBitrateBps,
+                // The adapted value, not the preset's nominal — this is the whole
+                // point of the loop, and it is re-sent on every reconnect so the
+                // phone does not revert to the ceiling after a blip.
+                opusBitrateBps: this.preset.opusBitrateBps === null ? null : this.bitrate.bitrateBps,
             }),
         });
         this.ui.setPreset(this.preset.id);
         this.player.setBufferProfile(this.preset);
         window.setInterval(() => this.refreshMetrics(), METRICS_INTERVAL_MS);
+        window.setInterval(() => this.evaluateNetwork(), ADAPTATION_INTERVAL_MS);
+    }
+    /**
+     * One turn of the bitrate control loop.
+     *
+     * Runs on its own slower timer rather than inside [refreshMetrics], because
+     * the two have genuinely different cadences: the readouts want to look live
+     * at 4 Hz, while the control loop needs a window long enough for loss to be
+     * meaningful and infrequent enough that each decision is worth an encoder
+     * restart on the phone.
+     */
+    evaluateNetwork() {
+        // Nothing to control on a PCM stream, and nothing to measure before audio
+        // is actually flowing.
+        if (this.preset.opusBitrateBps === null || !this.audioEnabled)
+            return;
+        const stats = this.player.status()?.stats;
+        const underruns = stats?.underruns ?? 0;
+        const underrunDelta = Math.max(0, underruns - this.lastUnderruns);
+        this.lastUnderruns = underruns;
+        const lost = this.lostPackets;
+        this.lostPackets = 0;
+        const next = this.bitrate.update({ lostPackets: lost, underruns: underrunDelta });
+        if (next === null)
+            return;
+        console.info(`Echo: adapting bitrate to ${Math.round(next / 1000)} kbps ` +
+            `(lost=${lost}, underruns=${underrunDelta})`);
+        this.connection.sendQuality();
     }
     /**
      * Applies a quality preset.
@@ -86,6 +139,12 @@ class EchoApp {
         this.preset = next;
         savePresetId(next.id);
         this.ui.setPreset(next.id);
+        // A preset change is an explicit statement of intent, so adaptation starts
+        // over at the new ceiling rather than carrying a reduced value across.
+        this.bitrate.reconfigure({
+            ceilingBps: next.opusBitrateBps ?? 0,
+            floorBps: next.minOpusBitrateBps ?? 0,
+        });
         // Intersect the preset's wishes with what this browser can actually decode,
         // so a preset can narrow the offer but never widen it past reality.
         this.supportedCodecs = next.codecs.filter((codec) => this.decodableCodecs.includes(codec));
@@ -130,6 +189,12 @@ class EchoApp {
         this.opusDecoder?.reset();
         this.lastLevel = 0;
         this.ui.setLevel(0);
+        // Sequence restarts at 0 on the next stream, so the old value would read as
+        // a huge gap. The pending loss count goes too: it describes a connection
+        // that no longer exists, and blaming the new one for it would drop the
+        // bitrate for a fault that has already been resolved by reconnecting.
+        this.lastSequence = null;
+        this.lostPackets = 0;
         // The subtitle names who we are connected to, so it must not keep claiming
         // a live connection after one drops.
         const serverName = this.streamConfig?.serverName;
@@ -186,6 +251,7 @@ class EchoApp {
             return;
         try {
             const header = decodePacketHeader(frame);
+            this.trackSequence(header.sequence);
             switch (header.payloadType) {
                 case PayloadType.PCM_S16LE: {
                     this.pushChannels(decodePcmS16(frame, config.channelCount));
@@ -210,6 +276,31 @@ class EchoApp {
             // the console.
             console.warn('Echo: discarding malformed packet.', error);
         }
+    }
+    /**
+     * Counts packets the server dropped for us, from gaps in the sequence.
+     *
+     * Echo runs over TCP, so nothing is lost in transit and a gap can only mean
+     * the server discarded queued audio because our socket would not drain
+     * (PROTOCOL.md §5). That makes it an unusually clean congestion signal — it
+     * is a statement about *this* client, not an aggregate, and it cannot be
+     * confused with reordering.
+     */
+    trackSequence(sequence) {
+        const previous = this.lastSequence;
+        this.lastSequence = sequence;
+        if (previous === null)
+            return;
+        // Unsigned 32-bit arithmetic: sequence wraps, and a naive subtraction would
+        // read the wrap as an enormous loss.
+        const gap = (sequence - previous - 1) >>> 0;
+        if (gap === 0)
+            return;
+        // A huge "gap" means the stream restarted rather than that we lost half a
+        // million packets — sequence resets to 0 on every new stream.
+        if (gap > MAX_PLAUSIBLE_GAP_PACKETS)
+            return;
+        this.lostPackets += gap;
     }
     /** The single point where decoded audio, from any codec, reaches playback. */
     pushChannels(channels) {
@@ -299,14 +390,28 @@ class EchoApp {
             bufferMs: status?.stats.bufferedMs ?? null,
             quality: config === null ? null : describeQuality(config),
         });
-        // Surfaced only when the phone applied something other than what this
-        // client asked for — which happens when another listener requested a lower
-        // bitrate, and is otherwise invisible and confusing.
+        this.ui.setPresetNote(this.describePresetState());
+    }
+    /**
+     * The line under the preset buttons.
+     *
+     * Quality can change without the user touching anything, so when that happens
+     * the interface has to say why. Silent automatic degradation is the thing
+     * that makes people distrust automation.
+     */
+    describePresetState() {
         const effective = this.serverStats?.opusBitrateBps;
         const requested = this.preset.opusBitrateBps;
-        this.ui.setPresetNote(effective !== undefined && requested !== null && effective !== requested
-            ? `Another device asked for ${Math.round(effective / 1000)} kbps, so that is what the phone is sending.`
-            : this.preset.description);
+        if (requested === null || effective === undefined)
+            return this.preset.description;
+        // Another listener asked for less, and the phone has one shared encoder.
+        if (effective < this.bitrate.bitrateBps) {
+            return `Another device asked for ${Math.round(effective / 1000)} kbps, so that is what the phone is sending.`;
+        }
+        if (this.bitrate.isReduced) {
+            return `Network is busy — holding ${Math.round(effective / 1000)} kbps to keep playback smooth. It will recover on its own.`;
+        }
+        return this.preset.description;
     }
 }
 /**

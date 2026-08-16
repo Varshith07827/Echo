@@ -66,6 +66,18 @@ Three details make it a trustworthy instrument rather than a toy:
 To test reconnection, stop and restart the mock while the page is open. The
 client should show "Reconnecting…", back off, and resume by itself.
 
+To exercise **loss handling and automatic bitrate**, which a healthy loopback
+connection never triggers, give the mock a link model:
+
+```bash
+MOCK_DROP_PERCENT=4 MOCK_LINK_CAPACITY_BPS=64000 npm run mock
+```
+
+The mock then drops packets *while still advancing the sequence number* — exactly
+what the phone does when a client's queue overflows — but only above the
+configured capacity, so adaptation has a real level to find rather than a
+uniformly broken path. Watch the console for `Echo: adapting bitrate to …`.
+
 ### Generated output is committed
 
 `android/app/src/main/assets/web/` is build output, but it is checked in so that

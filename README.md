@@ -48,6 +48,12 @@ Pick a preset in the browser. Each bundles a codec, a bitrate and a buffer depth
 Switching between the Opus presets is gapless. Only Lossless reconnects, because
 the codec is fixed when a connection opens.
 
+Within whichever preset you pick, Echo **adapts automatically**: it watches for
+packets the phone had to drop and quietly reduces the bitrate when the network
+struggles, then climbs back when it recovers. It never exceeds the preset you
+chose, and never changes codec — the preset is the ceiling, and the browser says
+so when adaptation is active.
+
 Opus is used whenever both ends support it — the phone needs a `MediaCodec` Opus
 encoder, the browser needs WebCodecs — and it is 11.6× less data than PCM, which
 matters more for the phone's radio power draw than for bandwidth on a home
@@ -64,13 +70,15 @@ shows which one you got in its Quality tile; the phone shows it in the Codec row
 | Wire protocol | Implemented, specified in [`shared/protocol/PROTOCOL.md`](shared/protocol/PROTOCOL.md) |
 | Browser client | Implemented and tested — jitter buffer under unit test; PCM *and* Opus playback verified against a protocol-accurate mock server |
 | Codec negotiation | Verified end to end, including backwards compatibility with clients that predate it |
-| Android app | Compiles, produces a debug APK, **54/54 unit tests pass**. Not yet verified on a physical device. |
+| Automatic bitrate | Verified against a mock link capped at 64 kbps: converges and holds |
+| Android app | Compiles, produces a debug APK, **81/81 unit tests pass**. Not yet verified on a physical device. |
 
 ```
-Android   47 tests   AssetPath 8 · ClientRegistry 5 · ClientSession 8
-                     AudioPacket 6 · ControlMessage 12 · PayloadCodec 8
-Browser    7 tests   jitter buffer
-                                                    54 passed, 0 failed
+Android   58 tests   AssetPath 8 · ClientRegistry 5 · ClientSession 8
+                     AudioPacket 6 · ControlMessage 15 · PayloadCodec 8
+                     QualityRequest 8
+Browser   23 tests   jitter buffer 11 · adaptive bitrate 12
+                                                    81 passed, 0 failed
 ```
 
 > [!IMPORTANT]
@@ -101,10 +109,12 @@ Echo/
 │   │   ├── protocol.ts      Wire format decoding
 │   │   ├── connection.ts    WebSocket lifecycle + reconnect + latency probe
 │   │   ├── audio/           Jitter buffer, AudioWorklet, playback graph
+│   │   ├── quality.ts       Presets — codec, bitrate and buffer depth
+│   │   ├── adaptive-bitrate.ts  Automatic bitrate control loop
 │   │   ├── ui.ts            DOM binding + canvas visualiser
 │   │   └── main.ts          Composition root
 │   ├── public/              index.html, styles.css
-│   ├── test/                Jitter buffer tests
+│   ├── test/                Jitter buffer + bitrate control tests
 │   └── scripts/             Build script + mock phone for development
 │
 ├── shared/protocol/         The wire contract both sides implement
@@ -136,7 +146,7 @@ device.
 | [Testing](docs/TESTING.md) | Automated tests and the manual device checklist |
 | [Deployment](docs/DEPLOYMENT.md) | Building a release APK and installing it |
 | [Limitations](docs/LIMITATIONS.md) | What Echo cannot do, and the security model |
-| [Roadmap](docs/ROADMAP.md) | Opus, discovery, multi-device, and what each would take |
+| [Roadmap](docs/ROADMAP.md) | What shipped, what is next, and what was rejected |
 
 ## Requirements
 

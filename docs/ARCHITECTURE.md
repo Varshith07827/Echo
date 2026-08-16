@@ -269,7 +269,37 @@ connection coroutine and `MediaCodec` must only be touched by the coroutine that
 owns it. Recomputing once per second in the stats loop debounces a burst of
 requests into at most one encoder restart, for free.
 
-### 5.5 Failure is always downward
+### 5.5 Automatic bitrate
+
+The control loop lives on the **client**, which is not the obvious side — the
+phone owns the encoder. But the signals are per listener and only the listener
+observes them, and the client already had a way to request a bitrate. The result
+is that automatic adaptation needed no protocol change whatsoever.
+
+Its input is **sequence gaps**. Echo runs over TCP, so nothing is lost in
+transit; a gap can only mean the server discarded queued audio for this client
+under back-pressure. That is a far cleaner signal than the aggregate
+`droppedPackets` in `stats`, which mixes in other listeners. Underruns count as
+corroborating evidence only, because they have causes bitrate cannot fix.
+
+The loop is AIMD with two corrections, both from keeping information plain AIMD
+throws away:
+
+| Situation | Response |
+| --- | --- |
+| Loss with no probe outstanding | Multiply down by 0.75; be willing to probe again soon |
+| Loss just after probing up | Revert to the rate that was working; double the probe wait |
+| A probe survives a full cooldown | Accept it; halve the wait so recovery accelerates |
+
+Without those, a link that is fine at 64 kbps and not at 80 pumps between 48 and
+64 — a 25 % swing every twelve seconds, more irritating than simply sitting
+lower. The unit test written to catch pumping is what caught it.
+
+Adaptation is bounded by the preset in both directions: it may never exceed the
+chosen bitrate, and never changes codec. Automation that overrides a deliberate
+choice is worse than no automation.
+
+### 5.6 Failure is always downward
 
 Every Opus failure path lands on PCM, never on silence:
 

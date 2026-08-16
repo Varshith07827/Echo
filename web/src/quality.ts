@@ -28,8 +28,18 @@ export interface QualityPreset {
   readonly description: string;
   /** Codec tokens to offer, most preferred first. */
   readonly codecs: readonly string[];
-  /** Requested Opus bitrate, or null for presets that do not use Opus. */
+  /**
+   * Requested Opus bitrate, or null for presets that do not use Opus.
+   *
+   * This is a ceiling as well as a starting point: automatic adaptation may
+   * retreat below it under network pressure, but never above it.
+   */
   readonly opusBitrateBps: number | null;
+  /**
+   * How far adaptation may sink under sustained pressure. Null disables
+   * adaptation for this preset.
+   */
+  readonly minOpusBitrateBps: number | null;
   readonly targetMs: number;
   readonly minTargetMs: number;
   readonly maxTargetMs: number;
@@ -47,6 +57,10 @@ export const QUALITY_PRESETS: readonly QualityPreset[] = [
     // stream fails to start.
     codecs: [OPUS, PCM],
     opusBitrateBps: 128_000,
+    // A high floor on purpose: this preset exists for sync, and dropping the
+    // bitrate does nothing for latency. If the link cannot carry 48 kbps the
+    // problem is not something bitrate can solve.
+    minOpusBitrateBps: 48_000,
     // A 15 ms floor is about two render quanta plus slack — below that,
     // ordinary scheduling jitter alone causes underruns.
     targetMs: 20,
@@ -59,6 +73,9 @@ export const QUALITY_PRESETS: readonly QualityPreset[] = [
     description: 'The default. Low latency with enough buffer to ride out Wi-Fi hiccups.',
     codecs: [OPUS, PCM],
     opusBitrateBps: 128_000,
+    // 32 kbps stereo Opus is unmistakably compressed but entirely listenable —
+    // the right trade when the alternative is dropouts.
+    minOpusBitrateBps: 32_000,
     targetMs: 40,
     minTargetMs: 20,
     maxTargetMs: 200,
@@ -71,6 +88,9 @@ export const QUALITY_PRESETS: readonly QualityPreset[] = [
     // Halving the bitrate matters more than it sounds: on a congested network
     // the win is fewer retransmissions, not fidelity.
     opusBitrateBps: 64_000,
+    // This preset is already the answer to a bad network, so it is allowed to
+    // sink furthest.
+    minOpusBitrateBps: 24_000,
     targetMs: 120,
     minTargetMs: 60,
     maxTargetMs: 400,
@@ -83,6 +103,9 @@ export const QUALITY_PRESETS: readonly QualityPreset[] = [
     // this preset exists to guarantee.
     codecs: [PCM],
     opusBitrateBps: null,
+    // No adaptation. "Lossless" that quietly switches to a lossy codec would be
+    // a lie, and the codec cannot change without a reconnect anyway.
+    minOpusBitrateBps: null,
     targetMs: 40,
     minTargetMs: 20,
     maxTargetMs: 200,
