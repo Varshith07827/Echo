@@ -1,0 +1,394 @@
+/*
+ * Echo — browser client styling.
+ *
+ * The same design language as the phone app: near-black ground, one accent,
+ * generous whitespace, large calm type. Written as plain CSS with custom
+ * properties rather than a framework, because the whole stylesheet is smaller
+ * than any framework's reset and it must be served from a phone with no build
+ * step in between.
+ */
+
+:root {
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface-elevated: #1a1a1a;
+  --outline: rgba(255, 255, 255, 0.08);
+
+  --text-primary: #ffffff;
+  --text-secondary: #9a9a9a;
+  --text-tertiary: #5a5a5a;
+
+  --accent: #d71921;
+  --success: #32d74b;
+  --warning: #ff9f0a;
+  --error: #ff453a;
+
+  --radius-card: 24px;
+  --radius-control: 14px;
+  --radius-pill: 999px;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-xxl: 48px;
+
+  /* -apple-system resolves to SF Pro on macOS, which is the target. Inter is
+     listed for anyone opening this on a machine that has it. */
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/*
+ * The UA stylesheet implements [hidden] as `display: none`, but any later rule
+ * that sets `display` on the same element wins on source order — so a
+ * `display: grid` section stays visible while hidden. Restating it here with
+ * !important makes the attribute authoritative, which is what markup that uses
+ * `hidden` for state has to be able to assume.
+ */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg);
+}
+
+/* A soft accent glow anchored behind the content. Purely atmospheric, and
+   pointer-events-free so it never interferes with the controls. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    60% 45% at 50% 0%,
+    color-mix(in srgb, var(--accent) 12%, transparent),
+    transparent 70%
+  );
+  opacity: 0.7;
+}
+
+.shell {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+/* ------------------------------------------------------------- masthead */
+
+.masthead {
+  text-align: center;
+}
+
+.wordmark {
+  margin: 0;
+  font-size: clamp(40px, 9vw, 64px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+
+.subtitle {
+  margin: var(--space-sm) 0 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  /* Reserve the line so the layout does not shift when the text changes. */
+  min-height: 1.5em;
+}
+
+/* ------------------------------------------------------------- visualiser */
+
+.stage {
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-card);
+  padding: var(--space-lg);
+}
+
+.visualizer {
+  display: block;
+  width: 100%;
+  height: 140px;
+}
+
+/* ------------------------------------------------------------------ gate */
+
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.gate__hint {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* --------------------------------------------------------------- buttons */
+
+.pill {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  padding: 14px 32px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 180ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
+.pill:active:not(:disabled) {
+  /* The same squash the Android app uses, for a consistent feel across both. */
+  transform: scale(0.97);
+}
+
+.pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pill--primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pill--ghost {
+  background: transparent;
+  border-color: var(--outline);
+  color: var(--text-secondary);
+  padding: 8px 18px;
+  font-size: 13px;
+}
+
+.pill--ghost:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--surface-elevated);
+}
+
+/* --------------------------------------------------------------- metrics */
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-sm);
+}
+
+@media (max-width: 480px) {
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.metric {
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-control);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.metric__label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.metric__value {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  /* Tabular figures stop the layout twitching as digits change each second. */
+  font-variant-numeric: tabular-nums;
+}
+
+.metric__value em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  margin-left: 3px;
+}
+
+/*
+ * The quality tile holds words ("48k · stereo") rather than a number, which
+ * wraps and makes that one tile taller than its neighbours. Sizing it down
+ * keeps the row on a single line and a uniform height.
+ */
+.metric--text .metric__value {
+  font-size: 14px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------- controls */
+
+.controls {
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-card);
+  padding: var(--space-lg);
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.volume__label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.volume__slider {
+  appearance: none;
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-elevated);
+  cursor: pointer;
+}
+
+.volume__slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  border: none;
+  transition: transform 140ms var(--ease-out);
+}
+
+.volume__slider::-webkit-slider-thumb:active {
+  transform: scale(1.15);
+}
+
+.volume__slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: var(--text-primary);
+}
+
+.volume__slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.volume__value {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  text-align: right;
+}
+
+/* ------------------------------------------------------------- statusbar */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  flex-shrink: 0;
+  transition: background-color 220ms var(--ease-out);
+}
+
+.status__dot--live {
+  background: var(--success);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+
+.status__dot--warn {
+  background: var(--warning);
+}
+
+.status__dot--error {
+  background: var(--error);
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Respect users who have asked the system to reduce motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

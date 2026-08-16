@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Echo</string>
+
+    <string name="notification_channel_name">Audio streaming</string>
+    <string name="notification_channel_description">Shown while Echo is streaming audio to your browser.</string>
+    <string name="notification_title">Echo is streaming</string>
+    <string name="notification_stop">Stop</string>
+
+    <string name="permission_rationale_record_audio">Echo needs the microphone permission to receive captured playback audio. Android routes system audio through the same pipeline as microphone input, so the permission is required even though Echo never records your microphone.</string>
+</resources>

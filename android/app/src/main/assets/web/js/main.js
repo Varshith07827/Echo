@@ -1,0 +1,319 @@
+/**
+ * Composition root for the browser client.
+ *
+ * This is the only module that knows about transport, playback and the DOM at
+ * the same time. Everything below it stays independently testable:
+ * `connection.ts` has no audio, `player.ts` has no network, `ui.ts` has neither.
+ */
+import { EchoConnection } from './connection.js';
+import { EchoPlayer } from './audio/player.js';
+import { isOpusDecodeSupported, OpusStreamDecoder } from './audio/opus-decoder.js';
+import { CodecToken, decodePacketHeader, decodePcmS16, payloadView, PayloadType, } from './protocol.js';
+import { EchoUi } from './ui.js';
+/** How often the metric readouts refresh. 4 Hz reads as live but stays legible. */
+const METRICS_INTERVAL_MS = 250;
+class EchoApp {
+    ui;
+    player = new EchoPlayer();
+    connection;
+    streamConfig = null;
+    serverStats = null;
+    /** Half the last round trip, in ms; null until the first pong. */
+    oneWayLatencyMs = null;
+    /**
+     * Set once the user has granted the audio gesture. It stays true across
+     * reconnects, so a dropped Wi-Fi connection resumes playback by itself
+     * instead of asking the user to click Enable again.
+     */
+    audioEnabled = false;
+    /** Peak amplitude of the most recent packet, for the visualiser. */
+    lastLevel = 0;
+    /** Non-null only while an Opus stream is being decoded. */
+    opusDecoder = null;
+    /**
+     * Codec tokens offered to the phone, most preferred first. Populated by
+     * capability detection before the first connection, and narrowed to PCM if
+     * the Opus decoder fails at runtime.
+     */
+    supportedCodecs = [CodecToken[PayloadType.PCM_S16LE]];
+    constructor() {
+        this.ui = new EchoUi({
+            onEnableAudio: () => void this.enableAudio(),
+            onVolumeChange: (volume) => this.player.setVolume(volume),
+            onReconnect: () => this.connection.retryNow(),
+        });
+        this.player.setVolume(this.ui.initialVolume());
+        this.connection = new EchoConnection(buildWebSocketUrl(), {
+            onStateChange: (state, detail) => this.handleStateChange(state, detail),
+            onHello: (config) => void this.handleHello(config),
+            onAudio: (frame) => this.handleAudio(frame),
+            onServerStats: (stats) => {
+                this.serverStats = stats;
+            },
+            onRoundTrip: (rtt) => {
+                this.oneWayLatencyMs = rtt / 2;
+            },
+        }, {
+            bufferMsProvider: () => this.player.status()?.stats.bufferedMs ?? null,
+            latencyMsProvider: () => this.estimatedLatencyMs(),
+            codecsProvider: () => this.supportedCodecs,
+        });
+        window.setInterval(() => this.refreshMetrics(), METRICS_INTERVAL_MS);
+    }
+    /**
+     * Detects decodable codecs, then connects.
+     *
+     * Detection has to finish first: the codec is negotiated in the WebSocket URL,
+     * so by the time the socket opens the answer must already be known. The probe
+     * is a few milliseconds and needs no user gesture.
+     */
+    async start() {
+        this.supportedCodecs = await detectSupportedCodecs();
+        this.connection.connect();
+    }
+    // --------------------------------------------------------------- handlers
+    handleStateChange(state, detail) {
+        this.ui.setConnectionState(state, detail);
+        if (state === 'connected')
+            return;
+        // Any non-connected state means audio has stopped arriving. Drop what is
+        // buffered so that when the stream resumes we start from live audio rather
+        // than replaying a stale fragment from before the interruption.
+        this.player.reset();
+        // Drop packets already queued in the decoder too, or the first audio after
+        // a reconnect would be the tail of the previous connection.
+        this.opusDecoder?.reset();
+        this.lastLevel = 0;
+        this.ui.setLevel(0);
+        // The subtitle names who we are connected to, so it must not keep claiming
+        // a live connection after one drops.
+        const serverName = this.streamConfig?.serverName;
+        switch (state) {
+            case 'reconnecting':
+            case 'connecting':
+                this.ui.setSubtitle(serverName === undefined ? 'Looking for your phone…' : `Reconnecting to ${serverName}…`);
+                break;
+            case 'ended':
+                this.ui.setSubtitle(serverName === undefined ? 'Not streaming' : `${serverName} stopped streaming`);
+                break;
+            case 'failed':
+            case 'idle':
+                this.ui.setSubtitle('Not streaming');
+                break;
+        }
+        // 'connected' is unreachable: it returned above, where the subtitle is
+        // already set from `hello`.
+    }
+    async handleHello(config) {
+        if (config.payloadType !== PayloadType.PCM_S16LE && config.payloadType !== PayloadType.OPUS) {
+            this.ui.setSubtitle('This phone is sending a format this page cannot play.');
+            this.ui.setReadyToEnable(false, 'Unsupported audio format.');
+            return;
+        }
+        const formatChanged = this.streamConfig !== null &&
+            (this.streamConfig.sampleRate !== config.sampleRate ||
+                this.streamConfig.channelCount !== config.channelCount ||
+                this.streamConfig.payloadType !== config.payloadType);
+        this.streamConfig = config;
+        this.ui.setSubtitle(`Connected to ${config.serverName}`);
+        // The decoder is rebuilt on every hello. A reconnect may have negotiated a
+        // different codec — for instance if the phone's Opus encoder went away —
+        // and carrying over a decoder configured for the old format would silently
+        // produce noise.
+        await this.prepareDecoder(config);
+        if (!this.audioEnabled) {
+            this.ui.setReadyToEnable(true, 'Your browser needs one click before it can play audio.');
+            return;
+        }
+        // Already playing: rebuild the graph only if the format actually changed.
+        // Tearing down a working AudioContext on every reconnect would add an
+        // audible gap for no reason.
+        if (formatChanged || !this.player.isReady) {
+            await this.startPlayback(config);
+        }
+        else {
+            await this.player.resume();
+        }
+    }
+    handleAudio(frame) {
+        const config = this.streamConfig;
+        if (config === null || !this.audioEnabled || !this.player.isReady)
+            return;
+        try {
+            const header = decodePacketHeader(frame);
+            switch (header.payloadType) {
+                case PayloadType.PCM_S16LE: {
+                    this.pushChannels(decodePcmS16(frame, config.channelCount));
+                    break;
+                }
+                case PayloadType.OPUS: {
+                    // Decoding is asynchronous: the packet is queued here and arrives
+                    // back through the decoder's output callback, which is where it
+                    // reaches the player.
+                    this.opusDecoder?.decode(payloadView(frame), header.timestampMs * 1000);
+                    break;
+                }
+                // A payload type this build does not know about. Ignoring it is
+                // correct — the stream may still contain types we do handle.
+                default:
+                    break;
+            }
+        }
+        catch (error) {
+            // A malformed frame is not worth killing the stream over — skip it and
+            // keep playing. Persistent corruption shows up as audible dropouts and in
+            // the console.
+            console.warn('Echo: discarding malformed packet.', error);
+        }
+    }
+    /** The single point where decoded audio, from any codec, reaches playback. */
+    pushChannels(channels) {
+        this.lastLevel = peakLevel(channels);
+        // Ownership of the channel buffers passes to the player here; they must not
+        // be touched afterwards, which is why the level is computed first.
+        this.player.push(channels);
+    }
+    /**
+     * Builds the decoder the negotiated codec needs, if any.
+     *
+     * PCM needs none — `decodePcmS16` is a synchronous transform, not a stateful
+     * codec — so this only ever constructs an Opus decoder.
+     */
+    async prepareDecoder(config) {
+        this.opusDecoder?.close();
+        this.opusDecoder = null;
+        if (config.payloadType !== PayloadType.OPUS)
+            return;
+        const decoder = new OpusStreamDecoder(config, {
+            onChannels: (channels) => this.pushChannels(channels),
+            onError: (error) => this.handleOpusFailure(error),
+        });
+        try {
+            await decoder.start();
+            this.opusDecoder = decoder;
+        }
+        catch (error) {
+            decoder.close();
+            this.handleOpusFailure(error instanceof Error ? error : new Error(String(error)));
+        }
+    }
+    /**
+     * Recovers from an Opus decoder that failed after negotiation succeeded.
+     *
+     * Capability detection said the browser could do this, so a failure here
+     * means the probe was optimistic — a codec claimed but not usable in
+     * practice. Rather than leave the user with silence, drop Opus from the
+     * offered set and reconnect; the phone will then negotiate PCM, which always
+     * works.
+     */
+    handleOpusFailure(error) {
+        console.error('Echo: Opus decoding failed; falling back to PCM.', error);
+        this.opusDecoder?.close();
+        this.opusDecoder = null;
+        this.supportedCodecs = [CodecToken[PayloadType.PCM_S16LE]];
+        this.ui.setSubtitle('Switching to uncompressed audio…');
+        this.connection.retryNow();
+    }
+    // ---------------------------------------------------------------- actions
+    async enableAudio() {
+        const config = this.streamConfig;
+        if (config === null)
+            return;
+        try {
+            await this.startPlayback(config);
+            this.audioEnabled = true;
+        }
+        catch (error) {
+            console.error('Echo: could not start playback.', error);
+            this.ui.setReadyToEnable(true, 'Could not start audio. Try again.');
+        }
+    }
+    async startPlayback(config) {
+        await this.player.start(config);
+        this.player.setVolume(this.player.getVolume());
+        this.ui.setPlaying(true);
+    }
+    // ---------------------------------------------------------------- metrics
+    /**
+     * Network delay plus our own buffering. See PROTOCOL.md §6 for what this
+     * figure does and does not include.
+     */
+    estimatedLatencyMs() {
+        if (this.oneWayLatencyMs === null)
+            return null;
+        const bufferedMs = this.player.status()?.stats.bufferedMs ?? 0;
+        return this.oneWayLatencyMs + bufferedMs;
+    }
+    refreshMetrics() {
+        this.ui.setLevel(this.lastLevel);
+        const status = this.player.status();
+        const config = this.streamConfig;
+        this.ui.setMetrics({
+            latencyMs: this.estimatedLatencyMs(),
+            bitrateBps: this.serverStats?.bitrateBps ?? null,
+            bufferMs: status?.stats.bufferedMs ?? null,
+            quality: config === null ? null : describeQuality(config),
+        });
+    }
+}
+/**
+ * Derives the WebSocket URL from the page's own address.
+ *
+ * Using `location.host` rather than a hard-coded IP is what makes the QR-code
+ * flow work: whatever address the user reached the phone on — Wi-Fi, hotspot,
+ * or an mDNS name — the socket follows it automatically.
+ */
+function buildWebSocketUrl() {
+    const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${scheme}//${window.location.host}/audio`;
+}
+/**
+ * Peak amplitude across all channels.
+ *
+ * Sampled every 16th frame: this runs on the main thread for every packet, and
+ * the visualiser cannot show the difference between an exact peak and one taken
+ * from a sixteenth of the samples.
+ */
+function peakLevel(channels) {
+    let peak = 0;
+    for (const channel of channels) {
+        for (let index = 0; index < channel.length; index += 16) {
+            const sample = Math.abs(channel[index] ?? 0);
+            if (sample > peak)
+                peak = sample;
+        }
+    }
+    return Math.min(1, peak);
+}
+/**
+ * The Quality tile's text, e.g. "Opus · 48k · stereo".
+ *
+ * The codec is named because it is the one thing about the stream the user can
+ * neither hear nor infer: a listener cannot tell 128 kbps Opus from PCM by ear,
+ * but it changes what the bitrate reading means.
+ */
+function describeQuality(config) {
+    const codec = config.payloadType === PayloadType.OPUS ? 'Opus' : 'PCM';
+    const rate = `${Math.round(config.sampleRate / 1000)}k`;
+    const channels = config.channelCount === 2 ? 'stereo' : 'mono';
+    return `${codec} · ${rate} · ${channels}`;
+}
+/**
+ * Probes what this browser can play, most preferred first.
+ *
+ * Opus is preferred where available: it is roughly 12× less data than PCM,
+ * which matters more for the phone's radio power draw than for bandwidth on a
+ * home network. PCM is always listed as a fallback, so negotiation can never
+ * fail to find common ground.
+ */
+async function detectSupportedCodecs() {
+    const codecs = [];
+    // Probed at the format the phone actually sends. A browser that supports
+    // Opus at some other rate would still be unable to play this stream.
+    if (await isOpusDecodeSupported(48000, 2)) {
+        codecs.push(CodecToken[PayloadType.OPUS]);
+    }
+    codecs.push(CodecToken[PayloadType.PCM_S16LE]);
+    return codecs;
+}
+void new EchoApp().start();

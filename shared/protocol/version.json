@@ -1,0 +1,23 @@
+{
+  "protocolVersion": 1,
+  "magic": 60352,
+  "headerBytes": 12,
+  "payloadTypes": {
+    "PCM_S16LE": 1,
+    "OPUS": 2
+  },
+  "codecTokens": {
+    "PCM_S16LE": "pcm",
+    "OPUS": "opus"
+  },
+  "defaults": {
+    "httpPort": 8080,
+    "websocketPath": "/audio",
+    "sampleRate": 48000,
+    "channelCount": 2,
+    "bitsPerSample": 16,
+    "packetDurationMs": 20,
+    "outboundQueuePackets": 64,
+    "opusBitrateBps": 128000
+  }
+}

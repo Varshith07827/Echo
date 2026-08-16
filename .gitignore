@@ -1,0 +1,33 @@
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+android/.kotlin/
+android/.artifacts/
+*.apk
+*.aab
+
+# Android Studio writes the SDK path here; it is machine-specific.
+local.properties
+
+# Signing material — never commit these
+*.jks
+*.keystore
+keystore.properties
+
+# Web client
+web/node_modules/
+web/*.tsbuildinfo
+
+# The compiled browser client IS committed on purpose, so that the Android app
+# builds on a machine with no Node toolchain. See docs/DEVELOPMENT.md.
+
+# macOS
+.DS_Store
+
+# Editors
+.vscode/
+*.iml

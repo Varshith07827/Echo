@@ -1,0 +1,20 @@
+{
+  "name": "echo-web-client",
+  "version": "1.0.0",
+  "description": "Browser client for Echo — plays audio streamed from an Android phone over the local network.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "clean": "node scripts/build.mjs --clean",
+    "test": "npm run build && node --test \"test/**/*.test.mjs\"",
+    "mock": "npm run build && node scripts/mock-server.mjs"
+  },
+  "devDependencies": {
+    "opusscript": "^0.1.1",
+    "typescript": "^5.6.3",
+    "ws": "^8.21.3"
+  }
+}

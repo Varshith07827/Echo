@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "echo-web-mock",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "web", "run", "mock"],
+      "port": 8080
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    // Targeting a known-modern browser set (latest Chrome, Edge, Safari on
+    // macOS) means no downlevelling and no polyfills — the emitted JS is close
+    // to the source, which keeps it debuggable in DevTools without source maps
+    // in production.
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+
+    // NodeNext resolution makes explicit `.js` extensions on relative imports
+    // mandatory. That is exactly what the browser requires too, so what
+    // typechecks is what runs — no bundler needed to rewrite specifiers.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+
+    "rootDir": "src",
+    "outDir": "../android/app/src/main/assets/web/js",
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "exactOptionalPropertyTypes": true,
+
+    "declaration": false,
+    // No source maps. Without a bundler the emitted JS is the source line for
+    // line, so maps add little — and since the compiled client is committed
+    // (so the APK builds without Node) while maps are not, shipping
+    // sourceMappingURL comments would 404 in every user's DevTools.
+    "sourceMap": false,
+    "removeComments": false,
+
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true
+  },
+  "include": ["src/**/*.ts"]
+}

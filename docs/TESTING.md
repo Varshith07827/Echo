@@ -1,0 +1,135 @@
+# Testing
+
+## Automated tests
+
+### Browser client — `cd web && npm test`
+
+Seven tests covering the jitter buffer, the one component whose correctness
+cannot be judged from the UI (a bug there is an occasional click, not a visible
+fault). They run on a synthetic clock, so packet arrival is exact and the
+assertions can be sharp — a live server's own timing jitter would mask the
+faults these are looking for.
+
+| Test | What would break without it |
+| --- | --- |
+| fills to target before playing | Playback starts on the first packet and immediately underruns |
+| steady arrival, no underruns | Latency creeps upward on a perfect network |
+| fast sender corrected gradually | Sawtooth latency; each correction audibly discards audio |
+| slow sender underruns and adapts | Buffer never grows to survive a bad network |
+| bursty arrival absorbed | Drift correction eats normal Wi-Fi bursts, then starves the gap |
+| reset re-arms the fill phase | Stale audio replays after a reconnect |
+| overflow drops oldest | Buffered latency grows without bound |
+
+The tests import the **compiled** artifact from `assets/web/js/`, so what is
+tested is exactly what ships in the APK.
+
+### Android — `cd android && ./gradlew test`
+
+| Suite | Covers |
+| --- | --- |
+| `AudioPacketTest` | Byte-exact binary header layout, including uint32 wrap and short reads |
+| `ControlMessageTest` | JSON control messages, `hello` per codec, base64 OpusHead; forgiving parse |
+| `PayloadCodecTest` | Codec negotiation, including every backwards-compatibility path |
+| `ClientSessionTest` | Drop-oldest back-pressure, drop accounting, client metadata |
+| `ClientRegistryTest` | Per-codec fan-out, `hasClientsFor`, `hello`-before-audio ordering |
+| `AssetPathTest` | Path-traversal rejection — the only untrusted-input boundary |
+
+`AudioPacket` is asserted byte by byte rather than round-tripped through a Kotlin
+decoder, because the real decoder is the TypeScript client. A round-trip test
+would pass happily even if both ends agreed on a layout that differs from the
+spec.
+
+> These have not been executed — the Android app has never been compiled.
+
+## Manual test checklist
+
+Work through this on first bring-up. It is ordered so that each step's
+prerequisites are already verified.
+
+### Bring-up
+
+- [ ] Project builds: `./gradlew assembleDebug`
+- [ ] Unit tests pass: `./gradlew test`
+- [ ] App installs and launches without crashing
+- [ ] Home screen renders: wordmark, dot matrix, status card, Start button
+
+### Permissions and consent
+
+- [ ] Tapping **Start streaming** requests `RECORD_AUDIO` (and, on Android 13+,
+      `POST_NOTIFICATIONS`)
+- [ ] Denying `RECORD_AUDIO` shows the explanatory notice and does not proceed
+- [ ] Denying notifications warns but still starts
+- [ ] The screen-capture consent dialog appears after permissions are granted
+- [ ] Cancelling consent shows the "declined" notice and leaves the app idle
+- [ ] Granting consent starts the stream
+
+### Codec negotiation
+
+Verified against the mock phone already; these confirm the *device* half.
+
+- [ ] Chrome connects and the browser's Quality tile reads **Opus**
+- [ ] The phone's Codec row reads **Opus · 128 kbps**
+- [ ] Bitrate reads ~130 kbps, not ~1536
+- [ ] Audio sounds clean — no warbling, metallic edge, or dropouts
+- [ ] Logcat shows `Echo/Opus: Opus encoder started`
+- [ ] If the device has no Opus encoder, logcat says so and PCM is used instead
+- [ ] Force PCM by opening `http://phone-ip:8080/?` in a browser with WebCodecs
+      disabled, or temporarily return `['pcm']` from `detectSupportedCodecs` —
+      the stream should still play, at ~1536 kbps
+- [ ] Two browsers at once, one on each codec: both play correctly
+
+### Streaming
+
+- [ ] Foreground notification appears, showing the `http://ip:port` address
+- [ ] IP address shown matches the phone's Wi-Fi address
+- [ ] QR code renders and scans from the Mac's camera
+- [ ] Opening the address in Chrome loads the Echo page
+- [ ] Page shows "Connected to \<phone name\>"
+- [ ] Clicking **Enable audio** starts playback
+- [ ] **Audio is actually audible and undistorted**
+- [ ] Left and right channels are correct and not swapped
+- [ ] Phone's status card switches to "Connected" and names the Mac
+- [ ] Waveform on the phone moves with the audio
+- [ ] Waveform in the browser moves with the audio
+- [ ] Latency reads in the 30–90 ms range
+- [ ] Bitrate reads ≈ 1536 kbps
+- [ ] Volume slider changes loudness smoothly, with no clicks
+
+### Robustness
+
+- [ ] Screen off: audio continues (wake lock)
+- [ ] App backgrounded: audio continues
+- [ ] Rotating the phone: stream is unaffected, no consent re-prompt
+- [ ] Turning the Mac's Wi-Fi off and on: browser reconnects by itself
+- [ ] Stopping from the notification: stream ends, notification clears
+- [ ] Stopping from the app: browser shows "stopped streaming", then reconnects
+      when streaming restarts
+- [ ] Revoking capture from the system UI: app returns to idle cleanly
+- [ ] Second browser tab: both play; phone reports 2 devices
+- [ ] Leaving it running 30+ minutes: no drift, no growing latency, no leak
+
+### Browsers
+
+- [ ] Chrome
+- [ ] Edge
+- [ ] Safari (worth extra attention — it is the strictest about AudioContext gestures)
+- [ ] Firefox, if you care about it
+
+### Negative cases
+
+- [ ] Airplane mode on the phone: Start shows the "not connected to Wi-Fi" error
+- [ ] Another app already on port 8080: shows the port-in-use error
+- [ ] Playing audio from a capture-blocked app (e.g. a subscription music
+      service): waveform stays flat — expected, see [LIMITATIONS.md](LIMITATIONS.md)
+- [ ] `http://phone-ip:8080/../AndroidManifest.xml` returns 404, not a file
+
+## What is *not* covered
+
+- No instrumented (on-device) tests. The parts worth testing on a device —
+  MediaProjection consent, foreground service lifecycle, real capture — are
+  exactly the parts that need manual verification anyway.
+- No UI tests. The Compose surface is a thin projection of `StreamingState`;
+  testing it would mostly assert that Compose works.
+- The `ScriptProcessorNode` fallback is only exercised if a browser lacks
+  AudioWorklet. To test it deliberately, temporarily force the fallback in
+  `EchoPlayer.createEngine`.

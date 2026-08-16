@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three concentric arcs: an echo radiating outward, in Nothing's dot-matrix spirit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M53,50m-5,0a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M65,38 A17,17 0 0,1 65,62" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.65"
+        android:pathData="M74,30 A28,28 0 0,1 74,70" />
+    <path
+        android:strokeColor="#D71921"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M41,62 A17,17 0 0,1 41,38" />
+</vector>

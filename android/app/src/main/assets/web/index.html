@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Echo</title>
+
+    <!--
+      Inline SVG favicon as a data URI: the page must work with no internet and
+      no extra round trip, and this avoids a 404 in the console for /favicon.ico.
+    -->
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='2.5' fill='%23fff'/%3E%3Cpath d='M16.5 8A5.5 5.5 0 0 1 16.5 16' stroke='%23fff' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3Cpath d='M7.5 16A5.5 5.5 0 0 1 7.5 8' stroke='%23D71921' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+
+  <body>
+    <main class="shell">
+      <header class="masthead">
+        <h1 class="wordmark">Echo</h1>
+        <p class="subtitle" id="subtitle">Connecting…</p>
+      </header>
+
+      <!-- The visualiser is the page's centre of gravity; everything else is
+           supporting detail arranged around it. -->
+      <section class="stage" aria-hidden="true">
+        <canvas id="visualizer" class="visualizer"></canvas>
+      </section>
+
+      <!-- Shown until the user grants the gesture browsers require before an
+           AudioContext may produce sound. -->
+      <section class="gate" id="gate">
+        <button class="pill pill--primary" id="enable-button" type="button" disabled>
+          Enable audio
+        </button>
+        <p class="gate__hint" id="gate-hint">Waiting for the phone…</p>
+      </section>
+
+      <section class="metrics" id="metrics" hidden>
+        <div class="metric">
+          <span class="metric__label">Latency</span>
+          <span class="metric__value"><span id="metric-latency">—</span><em>ms</em></span>
+        </div>
+        <div class="metric">
+          <span class="metric__label">Bitrate</span>
+          <span class="metric__value"><span id="metric-bitrate">—</span><em>kbps</em></span>
+        </div>
+        <div class="metric">
+          <span class="metric__label">Buffer</span>
+          <span class="metric__value"><span id="metric-buffer">—</span><em>ms</em></span>
+        </div>
+        <div class="metric metric--text">
+          <span class="metric__label">Quality</span>
+          <span class="metric__value"><span id="metric-quality">—</span></span>
+        </div>
+      </section>
+
+      <section class="controls" id="controls" hidden>
+        <div class="volume">
+          <label class="volume__label" for="volume">Volume</label>
+          <input
+            class="volume__slider"
+            id="volume"
+            type="range"
+            min="0"
+            max="100"
+            value="100"
+            aria-label="Playback volume"
+          />
+          <output class="volume__value" id="volume-value">100%</output>
+        </div>
+      </section>
+
+      <footer class="statusbar">
+        <span class="status">
+          <span class="status__dot" id="status-dot"></span>
+          <span class="status__text" id="status-text">Connecting…</span>
+        </span>
+        <button class="pill pill--ghost" id="reconnect-button" type="button">Reconnect</button>
+      </footer>
+    </main>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
