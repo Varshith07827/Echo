@@ -215,6 +215,18 @@ class EchoHttpServer(
                 onClientsChanged()
             }
 
+            is ControlMessage.Inbound.SetQuality -> {
+                session.recordQualityRequest(message.preset, message.opusBitrateBps)
+                EchoLog.i(
+                    TAG,
+                    "Client ${session.remoteAddress} requested preset=${message.preset} " +
+                        "bitrate=${session.requestedOpusBitrateBps}",
+                )
+                // The engine picks this up on its next stats tick; applying it
+                // here would touch MediaCodec from a connection coroutine.
+                onClientsChanged()
+            }
+
             is ControlMessage.Inbound.ClientInfo -> {
                 session.describeAs(message.name ?: message.userAgent?.let(::deriveClientName))
                 onClientsChanged()

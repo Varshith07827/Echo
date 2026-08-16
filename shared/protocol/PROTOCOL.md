@@ -204,6 +204,47 @@ a friendly device name instead of a bare IP address.
 { "type": "clientInfo", "name": "MacBook Air", "userAgent": "..." }
 ```
 
+**`setQuality`** — optional, sent whenever the user picks a quality preset.
+
+```json
+{ "type": "setQuality", "preset": "resilient", "opusBitrateBps": 64000 }
+```
+
+`preset` is a free-form label used only for logging and the phone's display.
+`opusBitrateBps` is the request that actually has an effect.
+
+Three properties of this message are worth stating explicitly, because they are
+what keep it safe to add without a version bump:
+
+1. **It is a request, not a command.** The server clamps it to a supported range
+   and may ignore it entirely — a PCM client's request is meaningless, and a
+   device with no Opus encoder has nothing to reconfigure. The effective value is
+   reported back in `stats`.
+2. **The lowest request wins.** Bitrate is a property of the *encoder*, which is
+   shared by every Opus listener, so it cannot be set per client. When listeners
+   disagree, the server takes the lowest requested value. That protects the
+   worst-off listener, which is the right bias for a system whose failure mode is
+   stuttering — a healthy listener loses a little fidelity, whereas the opposite
+   policy would leave the struggling one broken.
+3. **Codec is not part of it.** Switching between Opus and PCM changes the format
+   the client already configured its decoder for, so it is done by reconnecting
+   with a different `codecs` parameter (§3.3) rather than by mutating a live
+   stream.
+
+An older server ignores the message under the unknown-type rule, and simply
+keeps streaming at its default bitrate.
+
+### 4.3 Bitrate in `stats`
+
+`stats` carries the effective encoder bitrate so clients can see what actually
+took effect, as distinct from what they asked for:
+
+```json
+{ "type": "stats", "…": "…", "opusBitrateBps": 64000 }
+```
+
+Absent when the stream is PCM.
+
 ## 5. Back-pressure
 
 The server holds a bounded queue per client (`OUTBOUND_QUEUE_PACKETS`, default

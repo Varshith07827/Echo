@@ -60,6 +60,14 @@
       </section>
 
       <section class="controls" id="controls" hidden>
+        <div class="preset">
+          <span class="preset__label" id="preset-label">Quality</span>
+          <!-- Buttons rather than a <select>: four options are worth showing at
+               once, and the choice is one a user makes while listening. -->
+          <div class="preset__options" id="preset-options" role="radiogroup" aria-labelledby="preset-label"></div>
+          <p class="preset__note" id="preset-note"></p>
+        </div>
+
         <div class="volume">
           <label class="volume__label" for="volume">Volume</label>
           <input

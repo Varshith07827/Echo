@@ -18,6 +18,13 @@ import {
   PayloadType,
 } from './protocol.js';
 import type { ServerStats, StreamConfig } from './protocol.js';
+import {
+  findPreset,
+  loadPresetId,
+  needsReconnect,
+  savePresetId,
+  type QualityPreset,
+} from './quality.js';
 import { EchoUi } from './ui.js';
 
 /** How often the metric readouts refresh. 4 Hz reads as live but stays legible. */
@@ -54,11 +61,17 @@ class EchoApp {
    */
   private supportedCodecs: string[] = [CodecToken[PayloadType.PCM_S16LE]];
 
+  /** Codecs this browser can decode, before any preset narrows them. */
+  private decodableCodecs: string[] = [CodecToken[PayloadType.PCM_S16LE]];
+
+  private preset: QualityPreset = findPreset(loadPresetId());
+
   constructor() {
     this.ui = new EchoUi({
       onEnableAudio: () => void this.enableAudio(),
       onVolumeChange: (volume) => this.player.setVolume(volume),
       onReconnect: () => this.connection.retryNow(),
+      onPresetChange: (presetId) => this.applyPreset(presetId),
     });
 
     this.player.setVolume(this.ui.initialVolume());
@@ -80,10 +93,51 @@ class EchoApp {
         bufferMsProvider: () => this.player.status()?.stats.bufferedMs ?? null,
         latencyMsProvider: () => this.estimatedLatencyMs(),
         codecsProvider: () => this.supportedCodecs,
+        qualityProvider: () => ({
+          preset: this.preset.id,
+          opusBitrateBps: this.preset.opusBitrateBps,
+        }),
       },
     );
 
+    this.ui.setPreset(this.preset.id);
+    this.player.setBufferProfile(this.preset);
+
     window.setInterval(() => this.refreshMetrics(), METRICS_INTERVAL_MS);
+  }
+
+  /**
+   * Applies a quality preset.
+   *
+   * The buffer depth and the bitrate request both apply to a live stream, so
+   * switching between Opus presets is seamless. Only a codec change forces a
+   * reconnect — and that is deliberate: the codec is fixed at connect time, and
+   * the switch a user makes while chasing a stutter is between Opus presets,
+   * which stays gapless.
+   */
+  private applyPreset(presetId: string): void {
+    const next = findPreset(presetId);
+    const reconnecting = needsReconnect(this.preset, next);
+
+    this.preset = next;
+    savePresetId(next.id);
+    this.ui.setPreset(next.id);
+
+    // Intersect the preset's wishes with what this browser can actually decode,
+    // so a preset can narrow the offer but never widen it past reality.
+    this.supportedCodecs = next.codecs.filter((codec) => this.decodableCodecs.includes(codec));
+    if (this.supportedCodecs.length === 0) {
+      this.supportedCodecs = [CodecToken[PayloadType.PCM_S16LE]];
+    }
+
+    this.player.setBufferProfile(next);
+
+    if (reconnecting) {
+      this.ui.setSubtitle(`Switching to ${next.label.toLowerCase()}…`);
+      this.connection.retryNow();
+    } else {
+      this.connection.sendQuality();
+    }
   }
 
   /**
@@ -94,7 +148,13 @@ class EchoApp {
    * is a few milliseconds and needs no user gesture.
    */
   async start(): Promise<void> {
-    this.supportedCodecs = await detectSupportedCodecs();
+    this.decodableCodecs = await detectSupportedCodecs();
+    this.supportedCodecs = this.preset.codecs.filter((codec) =>
+      this.decodableCodecs.includes(codec),
+    );
+    if (this.supportedCodecs.length === 0) {
+      this.supportedCodecs = [CodecToken[PayloadType.PCM_S16LE]];
+    }
     this.connection.connect();
   }
 
@@ -308,6 +368,17 @@ class EchoApp {
       bufferMs: status?.stats.bufferedMs ?? null,
       quality: config === null ? null : describeQuality(config),
     });
+
+    // Surfaced only when the phone applied something other than what this
+    // client asked for — which happens when another listener requested a lower
+    // bitrate, and is otherwise invisible and confusing.
+    const effective = this.serverStats?.opusBitrateBps;
+    const requested = this.preset.opusBitrateBps;
+    this.ui.setPresetNote(
+      effective !== undefined && requested !== null && effective !== requested
+        ? `Another device asked for ${Math.round(effective / 1000)} kbps, so that is what the phone is sending.`
+        : this.preset.description,
+    );
   }
 }
 

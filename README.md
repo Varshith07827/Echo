@@ -36,16 +36,23 @@ Audio starts playing. Typical end-to-end latency on a quiet home network is
 
 ## Audio quality
 
-Echo negotiates the best codec both ends support, per connection:
+Pick a preset in the browser. Each bundles a codec, a bitrate and a buffer depth:
 
-| | Bitrate | Used when |
-| --- | --- | --- |
-| **Opus** | ~133 kbps | Phone has an Opus encoder *and* browser has WebCodecs |
-| **PCM** | 1.536 Mbps | Anything else — always available, never fails |
+| Preset | Codec | Wire rate | Latency | For |
+| --- | --- | --- | --- | --- |
+| Low latency | Opus | ~133 kbps | ~35 ms | Watching video |
+| **Balanced** | Opus | ~133 kbps | ~50 ms | The default |
+| Resilient | Opus | ~69 kbps | ~130 ms | Weak or busy Wi-Fi |
+| Lossless | PCM | 1.536 Mbps | ~50 ms | A strong network |
 
-That is an 11.6× reduction, which matters more for the phone's radio power draw
-than for bandwidth on a home network. Latency is unchanged: 20 ms is already
-Opus's frame size, so the only new delay is the encoder's ~6.5 ms lookahead.
+Switching between the Opus presets is gapless. Only Lossless reconnects, because
+the codec is fixed when a connection opens.
+
+Opus is used whenever both ends support it — the phone needs a `MediaCodec` Opus
+encoder, the browser needs WebCodecs — and it is 11.6× less data than PCM, which
+matters more for the phone's radio power draw than for bandwidth on a home
+network. Latency is unchanged by the codec: 20 ms is already Opus's frame size,
+so the only new delay is the encoder's ~6.5 ms lookahead.
 
 Every Opus failure path falls back to PCM rather than to silence. The browser
 shows which one you got in its Quality tile; the phone shows it in the Codec row.

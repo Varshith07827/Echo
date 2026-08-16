@@ -21,9 +21,17 @@
  * The phone's audio clock and the Mac's are independent crystals, so they run at
  * imperceptibly different rates — a few parts per million. Over a long session
  * that difference accumulates in one direction: the buffer either slowly fills
- * or slowly drains. [handleDrift] catches the filling case by discarding the
- * oldest audio once the buffer is far above target. The draining case surfaces
- * as an occasional underrun, which the adaptation already handles.
+ * or slowly drains. [assessDrift] catches the filling case by discarding a few
+ * milliseconds once the window's *trough* shows a real surplus. The draining
+ * case surfaces as an occasional underrun, which the adaptation already handles.
+ *
+ * ## Stalls, which are not drift
+ *
+ * A consumer that stops pulling — most commonly an `AudioContext` taking a
+ * couple of hundred milliseconds to spin up after `resume()` — fills the buffer
+ * far faster than any clock difference could. Correcting that gently would leave
+ * hundreds of milliseconds of avoidable latency in place for half a minute, so
+ * [resyncIfBeyondOperatingRange] handles it separately, with one decisive trim.
  *
  * This class is deliberately free of Web Audio and DOM types so it can run
  * unchanged inside an AudioWorklet, in the ScriptProcessor fallback, and in a
@@ -64,6 +72,7 @@ export class JitterBuffer {
     sampleRate;
     channelCount;
     capacityFrames;
+    // Not readonly: a quality preset retargets these while the buffer runs.
     minTargetFrames;
     maxTargetFrames;
     /** One ring per channel, planar — the layout Web Audio outputs want. */
@@ -80,6 +89,8 @@ export class JitterBuffer {
     playing = false;
     underruns = 0;
     overflows = 0;
+    /** Times the buffer was snapped back after running past its ceiling. */
+    resyncs = 0;
     /** Consecutive process() calls served without running dry. */
     cleanCallCount = 0;
     /** Length of the drift observation window, in frames of playback. */
@@ -181,12 +192,41 @@ export class JitterBuffer {
         }
         return true;
     }
+    /**
+     * Retargets the buffer while it is running, for a quality-preset change.
+     *
+     * Lowering the target needs no special handling: drift correction trims the
+     * surplus gradually, so latency slides down without a discontinuity.
+     *
+     * Raising it is the interesting case. A deeper target cannot fill itself —
+     * the sender produces audio at exactly the rate the sound card consumes it,
+     * so extra depth only ever accumulates during a refill. If the buffer already
+     * holds enough, the new target simply takes effect the next time it refills.
+     * If it does not, the only way to actually gain depth is to stop and refill
+     * now, which costs a brief silence. That is the right trade: a listener who
+     * just chose a more resilient preset is asking for depth, and paying for it
+     * once is better than the setting quietly doing nothing until the next
+     * dropout.
+     */
+    configure(targetMs, minTargetMs, maxTargetMs) {
+        this.minTargetFrames = this.msToFrames(minTargetMs);
+        this.maxTargetFrames = this.msToFrames(maxTargetMs);
+        const requested = this.msToFrames(targetMs);
+        this.targetFrames = Math.min(this.maxTargetFrames, Math.max(this.minTargetFrames, requested));
+        if (this.playing && this.availableFrames < this.targetFrames) {
+            this.playing = false;
+        }
+        // The window's trough describes a buffer that no longer exists.
+        this.resetDriftWindow();
+        this.cleanCallCount = 0;
+    }
     stats() {
         return {
             bufferedMs: this.framesToMs(this.availableFrames),
             targetMs: this.framesToMs(this.targetFrames),
             underruns: this.underruns,
             overflows: this.overflows,
+            resyncs: this.resyncs,
             playing: this.playing,
         };
     }
@@ -250,11 +290,28 @@ export class JitterBuffer {
      * the trough is by definition audio the buffer never needed.
      */
     assessDrift() {
+        const trough = this.troughFrames;
         const marginFrames = this.msToFrames(DRIFT_MARGIN_MS);
-        const surplus = this.troughFrames - this.targetFrames - marginFrames;
+        const surplus = trough - this.targetFrames - marginFrames;
         this.resetDriftWindow();
         if (surplus <= 0)
             return;
+        // A trough above the declared ceiling is not drift and not a burst. A burst
+        // raises the peak but drains away between bursts, leaving the trough low;
+        // only a stalled consumer leaves the *floor* itself above the maximum useful
+        // depth. That happens routinely at startup, where an `AudioContext` can take
+        // a couple of hundred milliseconds to begin pulling while packets pile up.
+        //
+        // Grinding that away at 8 ms per second would leave hundreds of
+        // milliseconds of avoidable latency in place for half a minute, so it is
+        // corrected in one step instead. The single discontinuity lands about a
+        // second into playback, which is a far better trade than a long, quiet tax
+        // on every stream.
+        if (trough > this.maxTargetFrames) {
+            this.discard(trough - this.targetFrames);
+            this.resyncs++;
+            return;
+        }
         this.discard(Math.min(surplus, this.msToFrames(DRIFT_MAX_TRIM_MS)));
     }
     resetDriftWindow() {

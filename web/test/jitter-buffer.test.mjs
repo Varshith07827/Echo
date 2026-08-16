@@ -161,6 +161,78 @@ test('bursty arrival is absorbed without dropouts', () => {
   assert.equal(silentBlocks, 0, 'bursts within capacity must not cause silence');
 });
 
+test('a stalled consumer is resynced in one step, not ground down slowly', () => {
+  const buffer = new JitterBuffer(OPTIONS);
+
+  // Reproduces AudioContext startup: packets keep arriving while nothing pulls.
+  // 20 packets is 400 ms, double the 200 ms ceiling.
+  for (let i = 0; i < 20; i++) buffer.push(makePacket());
+  assert.ok(buffer.stats().bufferedMs > 350, 'the stall should have built a backlog');
+
+  // The consumer starts. Once a full drift window has been observed, the
+  // backlog is recognised as a stall rather than as jitter tolerance.
+  const { stats } = simulate(buffer, 500, BALANCED);
+
+  assert.ok(stats.resyncs > 0, 'the resync must be reported');
+  assert.ok(
+    stats.bufferedMs < 100,
+    `backlog should be gone within a second, left ${stats.bufferedMs.toFixed(1)} ms`,
+  );
+
+  // Crucially it recovers in one window, not the ~30 s that 8 ms/s would take.
+  const { stats: after } = simulate(buffer, 2000, BALANCED);
+  assert.equal(after.underruns, stats.underruns, 'the resync must not cause underruns later');
+});
+
+test('normal deep buffering is not mistaken for a stall', () => {
+  // Resilient-style settings: a 400 ms ceiling must genuinely allow a deep
+  // buffer, or the preset would be silently undone by the resync.
+  const buffer = new JitterBuffer({ ...OPTIONS, targetMs: 120, minTargetMs: 60, maxTargetMs: 400 });
+
+  // 15 packets = 300 ms, deep but inside the declared operating range.
+  for (let i = 0; i < 15; i++) buffer.push(makePacket());
+  const { stats } = simulate(buffer, 2000, BALANCED);
+
+  assert.equal(stats.resyncs, 0, 'within the ceiling is not a stall');
+  assert.ok(
+    stats.bufferedMs > 100,
+    `deep buffering must survive, kept ${stats.bufferedMs.toFixed(1)} ms`,
+  );
+});
+
+test('raising the target mid-stream refills rather than doing nothing', () => {
+  const buffer = new JitterBuffer(OPTIONS);
+  const output = makeOutput();
+
+  buffer.push(makePacket());
+  buffer.push(makePacket());
+  assert.equal(buffer.read(output, QUANTUM_FRAMES), true);
+
+  // Switching to a deeper preset while only ~40 ms is buffered.
+  buffer.configure(120, 60, 400);
+  assert.equal(buffer.stats().targetMs, 120);
+
+  // It must stop and refill; carrying on would leave the new depth unachieved.
+  assert.equal(buffer.read(output, QUANTUM_FRAMES), false);
+
+  for (let i = 0; i < 7; i++) buffer.push(makePacket());
+  assert.equal(buffer.read(output, QUANTUM_FRAMES), true);
+});
+
+test('lowering the target mid-stream keeps playing', () => {
+  const buffer = new JitterBuffer({ ...OPTIONS, targetMs: 120, minTargetMs: 60, maxTargetMs: 400 });
+  const output = makeOutput();
+
+  for (let i = 0; i < 7; i++) buffer.push(makePacket());
+  assert.equal(buffer.read(output, QUANTUM_FRAMES), true);
+
+  // Going to a tighter preset must not introduce a gap — this is the switch a
+  // user makes while listening, so it has to be seamless.
+  buffer.configure(20, 15, 80);
+  assert.equal(buffer.read(output, QUANTUM_FRAMES), true);
+  assert.equal(buffer.stats().targetMs, 20);
+});
+
 test('reset clears buffered audio and re-arms the fill phase', () => {
   const buffer = new JitterBuffer(OPTIONS);
   const output = makeOutput();

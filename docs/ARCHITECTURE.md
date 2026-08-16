@@ -171,6 +171,21 @@ The buffer also adapts its target asymmetrically: an underrun raises the target
 immediately (it is audible), while a clean run lowers it slowly (a few extra ms
 of latency is not).
 
+A fourth case turned up later, and it is worth separating from the other three:
+a **stalled consumer** is not drift. An `AudioContext` can take a couple of
+hundred milliseconds to begin pulling after `resume()`, and every packet that
+arrives meanwhile piles up — measured at 298 ms of buffered audio immediately
+after playback started. Grinding that away at 8 ms per second left every stream
+sitting at needlessly high latency for its first half-minute.
+
+The distinguishing signal is the same one that separates a burst from drift: the
+window's **trough**. A burst raises the peak but drains between bursts; a stall
+leaves the *floor* itself above the buffer's declared ceiling. So a trough above
+`maxTargetMs` is corrected in one step instead of gradually. Startup latency
+went from 298 ms to a 61 ms peak. The first attempt put this check in `push()`,
+where it sees the instantaneous peak — and it promptly ate legitimate bursts,
+which the "bursty arrival" test caught.
+
 ### 4.3 Why an AudioWorklet, and why the fallback shares its code
 
 `process()` runs on the real-time audio thread with a ~2.7 ms budget, so it
@@ -230,7 +245,31 @@ client, because `hello` must carry the OpusHead and that only exists once the
 encoder has produced its configuration output. Priming it with one packet of
 silence is what makes the header available before anyone connects.
 
-### 5.4 Failure is always downward
+### 5.4 Quality presets
+
+A preset bundles the three knobs that actually determine how a stream feels —
+codec, Opus bitrate, and jitter buffer depth — so the user picks an outcome
+rather than tuning parameters they would have to understand first.
+
+They are split across the two sides by where each knob lives:
+
+| Knob | Where it applies | Cost of changing it |
+| --- | --- | --- |
+| Buffer depth | Client only | Free, unless deepening (brief refill) |
+| Opus bitrate | Server, shared by all Opus clients | Encoder restart; a gap of a few packets |
+| Codec | Negotiated at connect | Reconnect |
+
+Only the codec change reconnects. That is deliberate rather than incidental: the
+switch a user makes while chasing a stutter is between Opus presets, so keeping
+that path gapless matters more than making all four behave uniformly.
+
+Bitrate requests are routed through a volatile field and applied by the capture
+coroutine at a packet boundary, because `setQuality` arrives on a Ktor
+connection coroutine and `MediaCodec` must only be touched by the coroutine that
+owns it. Recomputing once per second in the stats loop debounces a burst of
+requests into at most one encoder restart, for free.
+
+### 5.5 Failure is always downward
 
 Every Opus failure path lands on PCM, never on silence:
 

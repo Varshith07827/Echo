@@ -6,7 +6,7 @@
  * to a callback and lets the caller decide what they mean, which keeps the
  * reconnect logic testable and the audio path free of network concerns.
  */
-import { encodeClientInfo, encodePing, parseServerMessage, PROTOCOL_VERSION, } from './protocol.js';
+import { encodeClientInfo, encodePing, encodeSetQuality, parseServerMessage, PROTOCOL_VERSION, } from './protocol.js';
 /** Ping cadence. Frequent enough to track a changing network, cheap enough to ignore. */
 const PING_INTERVAL_MS = 2000;
 /** Reconnect backoff. */
@@ -98,7 +98,23 @@ export class EchoConnection {
         this.attempt = 0;
         this.setState('connected');
         this.send(encodeClientInfo(describeThisDevice(), navigator.userAgent));
+        // Re-sent on every connection, not just when the user changes it: the
+        // phone forgets a client's request when the session ends, so a reconnect
+        // would otherwise silently revert to the default bitrate.
+        this.sendQuality();
         this.startPingLoop();
+    }
+    /**
+     * Tells the phone which Opus bitrate this client would like.
+     *
+     * Safe to call at any time — it is a no-op while disconnected, because the
+     * request is re-sent on connect anyway.
+     */
+    sendQuality() {
+        const quality = this.options.qualityProvider();
+        if (quality === null)
+            return;
+        this.send(encodeSetQuality(quality.preset, quality.opusBitrateBps));
     }
     handleMessage(event) {
         const data = event.data;

@@ -58,6 +58,11 @@ class OpusEncoder(
     private var codec: MediaCodec? = null
     private val bufferInfo = MediaCodec.BufferInfo()
 
+    /** Bitrate the running encoder was configured with. */
+    @Volatile
+    var currentBitrateBps: Int = bitrateBps
+        private set
+
     /**
      * The RFC 7845 Identification Header, available once the encoder has been
      * primed. Sent to clients in `hello` so their decoder knows the channel
@@ -85,7 +90,7 @@ class OpusEncoder(
 
         return runCatching {
             val format = MediaFormat.createAudioFormat(MIME, sampleRate, channelCount).apply {
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
+                setInteger(MediaFormat.KEY_BIT_RATE, currentBitrateBps)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, EchoConfig.PCM_BYTES_PER_PACKET)
             }
 
@@ -132,6 +137,53 @@ class OpusEncoder(
             // once per packet for the rest of the stream.
             EchoLog.e(TAG, "Opus encoder failed; disabling it for this stream", error)
             close()
+        }
+    }
+
+    /**
+     * Changes the encoder's bitrate, restarting the codec.
+     *
+     * `MediaCodec.setParameters` can adjust bitrate live, but only for video
+     * encoders — the audio equivalent is not part of the API contract and
+     * silently does nothing on many devices. Restarting through
+     * stop → configure → start is the documented reuse path and is what
+     * actually works everywhere.
+     *
+     * Existing clients do **not** need to reconfigure their decoders. Opus
+     * bitrate is a per-packet property, and the OpusHead only describes channel
+     * mapping and pre-skip, neither of which changes here. The cost is a gap of
+     * a few packets, which listeners' jitter buffers largely absorb.
+     *
+     * @return true if the encoder is running at [newBitrateBps] afterwards.
+     */
+    fun changeBitrate(newBitrateBps: Int): Boolean {
+        if (newBitrateBps == currentBitrateBps) return true
+
+        val encoder = codec
+        currentBitrateBps = newBitrateBps
+
+        if (encoder == null) {
+            // Not running; the new value applies when it next starts.
+            return false
+        }
+
+        return runCatching {
+            encoder.stop()
+            val format = MediaFormat.createAudioFormat(MIME, sampleRate, channelCount).apply {
+                setInteger(MediaFormat.KEY_BIT_RATE, newBitrateBps)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, EchoConfig.PCM_BYTES_PER_PACKET)
+            }
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            EchoLog.i(TAG, "Opus bitrate changed to $newBitrateBps bps")
+            true
+        }.getOrElse { error ->
+            // A failed reconfigure leaves the codec in an undefined state, so it
+            // is torn down rather than used. The engine sees isRunning go false,
+            // stops advertising Opus, and new clients get PCM.
+            EchoLog.e(TAG, "Bitrate change failed; disabling the Opus encoder", error)
+            close()
+            false
         }
     }
 

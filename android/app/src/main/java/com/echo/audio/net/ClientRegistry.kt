@@ -15,6 +15,7 @@ data class ConnectedClient(
     val displayName: String,
     val remoteAddress: String,
     val codec: PayloadCodec,
+    val qualityPreset: String?,
     val latencyMs: Int?,
     val bufferMs: Int?,
     val droppedPackets: Long,
@@ -110,6 +111,19 @@ class ClientRegistry {
     /** Total packets dropped across all clients, for the stats message. */
     fun totalDroppedPackets(): Long = sessions.values.sumOf { it.droppedPackets }
 
+    /**
+     * The lowest Opus bitrate any listener has asked for, or null if none has.
+     *
+     * Lowest rather than highest, because the encoder is shared: a listener
+     * asking for less is usually one that is struggling, and protecting it
+     * costs the others only a little fidelity. See PROTOCOL.md §4.2.
+     */
+    fun lowestRequestedOpusBitrate(): Int? = sessions.values
+        .asSequence()
+        .filter { it.codec == PayloadCodec.OPUS }
+        .mapNotNull { it.requestedOpusBitrateBps }
+        .minOrNull()
+
     /** Republishes the snapshot after a session's mutable fields change. */
     fun publish() {
         _clients.value = sessions.values
@@ -120,6 +134,7 @@ class ClientRegistry {
                     displayName = session.displayName,
                     remoteAddress = session.remoteAddress,
                     codec = session.codec,
+                    qualityPreset = session.qualityPreset,
                     latencyMs = session.reportedLatencyMs,
                     bufferMs = session.reportedBufferMs,
                     droppedPackets = session.droppedPackets,

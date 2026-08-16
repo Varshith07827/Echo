@@ -31,6 +31,7 @@ class WorkletEngine {
         targetMs: DEFAULT_JITTER_OPTIONS.targetMs,
         underruns: 0,
         overflows: 0,
+        resyncs: 0,
         playing: false,
     };
     constructor(workletNode) {
@@ -38,8 +39,8 @@ class WorkletEngine {
         this.workletNode.port.onmessage = (event) => {
             if (event.data?.type !== 'stats')
                 return;
-            const { bufferedMs, targetMs, underruns, overflows, playing } = event.data;
-            this.lastStats = { bufferedMs, targetMs, underruns, overflows, playing };
+            const { bufferedMs, targetMs, underruns, overflows, resyncs, playing } = event.data;
+            this.lastStats = { bufferedMs, targetMs, underruns, overflows, resyncs, playing };
         };
     }
     get node() {
@@ -54,6 +55,9 @@ class WorkletEngine {
     }
     reset() {
         this.workletNode.port.postMessage({ type: 'reset' });
+    }
+    configure(profile) {
+        this.workletNode.port.postMessage({ type: 'configure', ...profile });
     }
     stats() {
         return this.lastStats;
@@ -95,6 +99,9 @@ class ScriptProcessorEngine {
     reset() {
         this.buffer.reset();
     }
+    configure(profile) {
+        this.buffer.configure(profile.targetMs, profile.minTargetMs, profile.maxTargetMs);
+    }
     stats() {
         return this.buffer.stats();
     }
@@ -115,6 +122,16 @@ export class EchoPlayer {
     engine = null;
     gain = null;
     volume = 1;
+    /**
+     * Retained rather than only forwarded, so a preset chosen before playback
+     * starts — or before a reconnect rebuilds the graph — is applied to the new
+     * engine instead of silently reverting to the defaults.
+     */
+    bufferProfile = {
+        targetMs: DEFAULT_JITTER_OPTIONS.targetMs,
+        minTargetMs: DEFAULT_JITTER_OPTIONS.minTargetMs,
+        maxTargetMs: DEFAULT_JITTER_OPTIONS.maxTargetMs,
+    };
     get isReady() {
         return this.engine !== null;
     }
@@ -167,6 +184,7 @@ export class EchoPlayer {
                     outputChannelCount: [config.channelCount],
                     processorOptions: {
                         ...DEFAULT_JITTER_OPTIONS,
+                        ...this.bufferProfile,
                         sampleRate: config.sampleRate,
                         channelCount: config.channelCount,
                     },
@@ -178,7 +196,9 @@ export class EchoPlayer {
             }
         }
         const node = context.createScriptProcessor(FALLBACK_BUFFER_SIZE, 0, config.channelCount);
-        return new ScriptProcessorEngine(node, config.sampleRate, config.channelCount);
+        const engine = new ScriptProcessorEngine(node, config.sampleRate, config.channelCount);
+        engine.configure(this.bufferProfile);
+        return engine;
     }
     push(channels) {
         this.engine?.push(channels);
@@ -186,6 +206,11 @@ export class EchoPlayer {
     /** Clears buffered audio, e.g. after a reconnect, so stale audio is not played. */
     reset() {
         this.engine?.reset();
+    }
+    /** Applies a quality preset's buffer depth, live if a stream is running. */
+    setBufferProfile(profile) {
+        this.bufferProfile = profile;
+        this.engine?.configure(profile);
     }
     setVolume(volume) {
         this.volume = Math.min(1, Math.max(0, volume));

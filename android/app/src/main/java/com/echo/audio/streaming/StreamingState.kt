@@ -33,6 +33,8 @@ data class StreamingState(
     val bitrateBps: Int = 0,
     val droppedPackets: Long = 0,
     val uptimeMs: Long = 0,
+    /** Effective Opus encoder bitrate, or null when nothing is encoding Opus. */
+    val opusBitrateBps: Int? = null,
     /** Peak absolute amplitude of the most recent packet, 0f..1f, for the waveform. */
     val outputLevel: Float = 0f,
 ) {

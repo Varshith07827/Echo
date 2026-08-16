@@ -20,35 +20,53 @@ Three things turned out differently from the plan sketched here originally:
 - **No WASM fallback was needed.** Where WebCodecs is missing, the client simply
   negotiates PCM, which every browser can already play.
 
-## Next: quality presets
+## Done: quality presets
 
-Now that both codecs exist, expose the trade-off the user actually cares about:
+Shipped. Four presets, each bundling a codec, an Opus bitrate and a jitter
+buffer depth:
 
-| Preset | Codec | Bitrate | Jitter target |
-| --- | --- | --- | --- |
-| Lossless | PCM | 1.536 Mbps | 40 ms |
-| Balanced | Opus | 128 kbps | 40 ms |
-| Resilient | Opus | 96 kbps | 100 ms |
+| Preset | Codec | Bitrate | Buffer target | For |
+| --- | --- | --- | --- | --- |
+| Low latency | Opus | 128 kbps | 20 ms | Watching video |
+| Balanced | Opus | 128 kbps | 40 ms | The default |
+| Resilient | Opus | 64 kbps | 120 ms | Weak or busy Wi-Fi |
+| Lossless | PCM | 1.536 Mbps | 40 ms | A strong network |
 
-Needs a `setQuality` client→server control message, and a way to reconfigure the
-`MediaCodec` bitrate mid-stream (`setParameters` with `KEY_VIDEO_BITRATE`'s audio
-equivalent, or restarting the encoder). The protocol's ignore-unknown-types rule
-means an older server simply ignores the message, so this ships without a version
-bump.
+Measured against the mock phone: Resilient really does drop the wire to 69 kbps
+and deepen the buffer to ~126 ms; Lossless reconnects onto PCM at 1541 kbps.
 
-Note that presets are per-client but the encoder is per-stream, so two clients
-asking for different Opus bitrates would need either two encoder instances or a
-policy for whose preference wins. The simplest robust answer is one encoder at
-the lowest requested bitrate.
+Two things went differently from the plan sketched here originally:
 
-## Then: adaptive bitrate
+- **Switching between Opus presets is gapless.** Only a codec change reconnects,
+  because bitrate and buffer depth both apply to a live stream — and the switch
+  a user makes while chasing a stutter is between Opus presets, so keeping that
+  seamless mattered more than keeping the code uniform.
+- **Runtime bitrate change needs an encoder restart.** `MediaCodec.setParameters`
+  only adjusts bitrate for *video* encoders; the audio equivalent silently does
+  nothing on many devices. Restarting through stop → configure → start is the
+  documented path. Decoders need no reconfiguration, because Opus bitrate is a
+  per-packet property.
+
+The multi-client policy is as predicted: one encoder at the lowest requested
+bitrate.
+
+## Next: adaptive bitrate
 
 The server already knows each client's dropped-packet count and the latency each
-one reports. Feed those into the encoder's bitrate rather than exposing a manual
-slider — a listener wants "it sounds right", not a knob.
+one reports, and the client now reports its underrun and resync counts to itself.
+Feed those into the encoder's bitrate rather than making the user pick — a
+listener wants "it sounds right", not a knob.
 
-Do this *after* presets, so there is a manual override to fall back on when the
-automatic behaviour is wrong.
+The presets are the right foundation for this, and the right fallback: automatic
+behaviour that guesses wrong is worse than no automation, so the manual choice
+should stay. The natural shape is for adaptation to move *within* the chosen
+preset's range rather than across presets, so the user's intent is never
+overridden.
+
+The signal to drive it from is the client's underrun rate, not the server's
+dropped-packet count. Server-side drops mean the *network* is saturated, which is
+already rare on a LAN; underruns mean the listener is actually hearing gaps,
+which is the thing worth fixing.
 
 ## Smaller, independent improvements
 

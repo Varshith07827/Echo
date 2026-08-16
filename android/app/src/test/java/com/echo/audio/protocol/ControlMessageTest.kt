@@ -119,10 +119,50 @@ class ControlMessageTest {
 
     @Test
     fun `unknown message types are ignored, not rejected`() {
+        // Deliberately a type that does not exist in any version of the
+        // protocol. This assertion previously used "setQuality" as its example
+        // and started failing the moment that shipped — which is the failure
+        // working correctly, but it makes the point that the example must be
+        // something we never intend to implement.
         assertEquals(
             ControlMessage.Inbound.Unknown,
-            ControlMessage.parse("""{"type":"setQuality","preset":"high"}"""),
+            ControlMessage.parse("""{"type":"transmogrify","level":11}"""),
         )
+    }
+
+    @Test
+    fun `setQuality carries a preset label and a bitrate request`() {
+        val parsed = ControlMessage.parse(
+            """{"type":"setQuality","preset":"resilient","opusBitrateBps":64000}""",
+        )
+
+        val quality = parsed as ControlMessage.Inbound.SetQuality
+        assertEquals("resilient", quality.preset)
+        assertEquals(64_000, quality.opusBitrateBps)
+    }
+
+    @Test
+    fun `a PCM preset omits the bitrate rather than sending zero`() {
+        // Zero would clamp to the minimum and quietly wreck the encoder for
+        // every other listener, so absence has to stay distinguishable.
+        val parsed = ControlMessage.parse("""{"type":"setQuality","preset":"lossless"}""")
+
+        val quality = parsed as ControlMessage.Inbound.SetQuality
+        assertEquals("lossless", quality.preset)
+        assertNull(quality.opusBitrateBps)
+    }
+
+    @Test
+    fun `stats omits the Opus bitrate on a PCM stream`() {
+        val pcm = JSONObject(
+            ControlMessage.stats(1, 1, 1, 0, 1, opusBitrateBps = null),
+        )
+        assertFalse(pcm.has("opusBitrateBps"))
+
+        val opus = JSONObject(
+            ControlMessage.stats(1, 1, 1, 0, 1, opusBitrateBps = 64_000),
+        )
+        assertEquals(64_000, opus.getInt("opusBitrateBps"))
     }
 
     @Test

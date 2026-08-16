@@ -133,3 +133,10 @@ export function encodePing(clientTimeMs, reportedLatencyMs, bufferMs) {
 export function encodeClientInfo(name, userAgent) {
     return JSON.stringify({ type: 'clientInfo', name, userAgent });
 }
+export function encodeSetQuality(preset, opusBitrateBps) {
+    const payload = { type: 'setQuality', preset };
+    // Omitted for PCM presets, where there is no encoder to reconfigure.
+    if (opusBitrateBps !== null)
+        payload['opusBitrateBps'] = opusBitrateBps;
+    return JSON.stringify(payload);
+}

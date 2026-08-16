@@ -4,7 +4,7 @@
 
 ### Browser client — `cd web && npm test`
 
-Seven tests covering the jitter buffer, the one component whose correctness
+Eleven tests covering the jitter buffer, the one component whose correctness
 cannot be judged from the UI (a bug there is an occasional click, not a visible
 fault). They run on a synthetic clock, so packet arrival is exact and the
 assertions can be sharp — a live server's own timing jitter would mask the
@@ -19,13 +19,17 @@ faults these are looking for.
 | bursty arrival absorbed | Drift correction eats normal Wi-Fi bursts, then starves the gap |
 | reset re-arms the fill phase | Stale audio replays after a reconnect |
 | overflow drops oldest | Buffered latency grows without bound |
+| stalled consumer resynced | 300 ms of startup backlog taxes every stream for 30 s |
+| deep buffering not mistaken for a stall | The Resilient preset is silently undone |
+| raising the target refills | A deeper preset quietly does nothing |
+| lowering the target keeps playing | Switching presets while listening causes a gap |
 
 The tests import the **compiled** artifact from `assets/web/js/`, so what is
 tested is exactly what ships in the APK.
 
 ### Android — `cd android && ./gradlew testDebugUnitTest`
 
-47 tests across six suites, all passing.
+58 tests across seven suites, all passing.
 
 | Suite | Covers |
 | --- | --- |
@@ -34,6 +38,7 @@ tested is exactly what ships in the APK.
 | `PayloadCodecTest` | Codec negotiation, including every backwards-compatibility path |
 | `ClientSessionTest` | Drop-oldest back-pressure, drop accounting, client metadata |
 | `ClientRegistryTest` | Per-codec fan-out, `hasClientsFor`, `hello`-before-audio ordering |
+| `QualityRequestTest` | Bitrate clamping, lowest-request-wins across listeners |
 | `AssetPathTest` | Path-traversal rejection — the only untrusted-input boundary |
 
 `AudioPacket` is asserted byte by byte rather than round-tripped through a Kotlin
@@ -78,7 +83,7 @@ prerequisites are already verified.
 - [ ] Cancelling consent shows the "declined" notice and leaves the app idle
 - [ ] Granting consent starts the stream
 
-### Codec negotiation
+### Codec negotiation and presets
 
 Verified against the mock phone already; these confirm the *device* half.
 
@@ -92,6 +97,14 @@ Verified against the mock phone already; these confirm the *device* half.
       disabled, or temporarily return `['pcm']` from `detectSupportedCodecs` —
       the stream should still play, at ~1536 kbps
 - [ ] Two browsers at once, one on each codec: both play correctly
+- [ ] Switching between Low latency / Balanced / Resilient is **gapless** — no
+      dropout, and the phone's Preset row follows
+- [ ] Resilient drops the bitrate to ~69 kbps and deepens the buffer to ~130 ms
+- [ ] Switching to Lossless reconnects and lands on PCM at ~1541 kbps
+- [ ] The preset survives a page reload
+- [ ] Two browsers on different Opus presets: the phone encodes at the *lower*
+      bitrate, and the browser asking for more shows the "another device asked
+      for…" note
 
 ### Streaming
 
@@ -107,7 +120,7 @@ Verified against the mock phone already; these confirm the *device* half.
 - [ ] Waveform on the phone moves with the audio
 - [ ] Waveform in the browser moves with the audio
 - [ ] Latency reads in the 30–90 ms range
-- [ ] Bitrate reads ≈ 1536 kbps
+- [ ] Bitrate matches the chosen preset (~133 kbps Opus, ~1541 kbps PCM)
 - [ ] Volume slider changes loudness smoothly, with no clicks
 
 ### Robustness

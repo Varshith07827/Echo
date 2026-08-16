@@ -10,6 +10,7 @@
 import {
   encodeClientInfo,
   encodePing,
+  encodeSetQuality,
   parseServerMessage,
   PROTOCOL_VERSION,
   type ServerStats,
@@ -50,6 +51,13 @@ export interface ConnectionOptions {
    * the Opus decoder fails after connecting, the next reconnect asks for PCM.
    */
   readonly codecsProvider: () => readonly string[];
+  /** The current quality request, or null if the client has no preference. */
+  readonly qualityProvider: () => QualityRequest | null;
+}
+
+export interface QualityRequest {
+  readonly preset: string;
+  readonly opusBitrateBps: number | null;
 }
 
 /** Ping cadence. Frequent enough to track a changing network, cheap enough to ignore. */
@@ -158,7 +166,23 @@ export class EchoConnection {
     this.setState('connected');
 
     this.send(encodeClientInfo(describeThisDevice(), navigator.userAgent));
+    // Re-sent on every connection, not just when the user changes it: the
+    // phone forgets a client's request when the session ends, so a reconnect
+    // would otherwise silently revert to the default bitrate.
+    this.sendQuality();
     this.startPingLoop();
+  }
+
+  /**
+   * Tells the phone which Opus bitrate this client would like.
+   *
+   * Safe to call at any time — it is a no-op while disconnected, because the
+   * request is re-sent on connect anyway.
+   */
+  sendQuality(): void {
+    const quality = this.options.qualityProvider();
+    if (quality === null) return;
+    this.send(encodeSetQuality(quality.preset, quality.opusBitrateBps));
   }
 
   private handleMessage(event: MessageEvent<unknown>): void {

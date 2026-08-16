@@ -43,6 +43,9 @@ class EchoProcessor extends AudioWorkletProcessor {
             else if (message.type === 'reset') {
                 this.buffer.reset();
             }
+            else if (message.type === 'configure') {
+                this.buffer.configure(message.targetMs, message.minTargetMs, message.maxTargetMs);
+            }
         };
     }
     process(_inputs, outputs) {

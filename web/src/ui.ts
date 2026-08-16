@@ -6,6 +6,7 @@
  */
 
 import type { ConnectionState } from './connection.js';
+import { QUALITY_PRESETS } from './quality.js';
 
 /**
  * One history slot per 16 ms, so 64 bars span about a second of audio
@@ -170,6 +171,7 @@ export interface UiCallbacks {
   onEnableAudio(): void;
   onVolumeChange(volume: number): void;
   onReconnect(): void;
+  onPresetChange(presetId: string): void;
 }
 
 export interface MetricsView {
@@ -199,6 +201,10 @@ export class EchoUi {
   private readonly volumeSlider = requireElement<HTMLInputElement>('volume');
   private readonly volumeValue = requireElement<HTMLOutputElement>('volume-value');
 
+  private readonly presetOptions = requireElement<HTMLDivElement>('preset-options');
+  private readonly presetNote = requireElement<HTMLParagraphElement>('preset-note');
+  private readonly presetButtons = new Map<string, HTMLButtonElement>();
+
   private readonly visualizer = new Visualizer(
     requireElement<HTMLCanvasElement>('visualizer'),
   );
@@ -213,7 +219,44 @@ export class EchoUi {
       callbacks.onVolumeChange(percent / 100);
     });
 
+    this.buildPresetOptions(callbacks);
     this.visualizer.start();
+  }
+
+  /**
+   * Renders the preset buttons from [QUALITY_PRESETS].
+   *
+   * Built from the data rather than written into the HTML so that adding a
+   * preset is a one-line change in `quality.ts` and cannot drift out of sync
+   * with the markup.
+   */
+  private buildPresetOptions(callbacks: UiCallbacks): void {
+    for (const preset of QUALITY_PRESETS) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'preset__option';
+      button.textContent = preset.label;
+      button.title = preset.description;
+      // role=radio rather than a pressed toggle: these are mutually exclusive,
+      // and a screen reader should announce them as one choice of four.
+      button.setAttribute('role', 'radio');
+      button.setAttribute('aria-checked', 'false');
+      button.addEventListener('click', () => callbacks.onPresetChange(preset.id));
+
+      this.presetButtons.set(preset.id, button);
+      this.presetOptions.appendChild(button);
+    }
+  }
+
+  setPreset(presetId: string): void {
+    for (const [id, button] of this.presetButtons) {
+      button.setAttribute('aria-checked', String(id === presetId));
+    }
+  }
+
+  /** The explanatory line under the preset buttons. */
+  setPresetNote(note: string): void {
+    this.presetNote.textContent = note;
   }
 
   /** Enables the audio gate once the phone has told us the stream format. */

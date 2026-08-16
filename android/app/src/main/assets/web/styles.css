@@ -275,6 +275,79 @@ body::before {
   padding: var(--space-lg);
 }
 
+.preset {
+  margin-bottom: var(--space-lg);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--outline);
+}
+
+.preset__label {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-sm);
+}
+
+.preset__options {
+  display: grid;
+  /* Four across on desktop, folding to two on a narrow window rather than
+     shrinking the labels past readability. */
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  background: var(--surface-elevated);
+  border-radius: var(--radius-control);
+}
+
+@media (max-width: 480px) {
+  .preset__options {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.preset__option {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 9px 4px;
+  border-radius: calc(var(--radius-control) - var(--space-xs));
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 180ms var(--ease-out),
+    color 180ms var(--ease-out);
+}
+
+.preset__option:hover:not([aria-checked='true']) {
+  color: var(--text-primary);
+}
+
+.preset__option[aria-checked='true'] {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.preset__option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.preset__note {
+  margin: var(--space-sm) 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-tertiary);
+  /* Two lines reserved so switching presets does not shift the volume row. */
+  min-height: 2.9em;
+}
+
 .volume {
   display: flex;
   align-items: center;

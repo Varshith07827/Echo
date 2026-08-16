@@ -44,6 +44,10 @@ const OPUS_BITRATE = 128000;
 /** libopus OPUS_SET_BITRATE_REQUEST. */
 const OPUS_SET_BITRATE = 4002;
 
+/** Clamp bounds for a client-requested bitrate, matching EchoConfig.kt. */
+const MIN_BITRATE = 24000;
+const MAX_BITRATE = 256000;
+
 /**
  * libopus's lookahead at 48 kHz, in samples. The encoder emits this many
  * priming samples before real audio, and a decoder given an OpusHead discards
@@ -122,6 +126,7 @@ wss.on('connection', (socket, request) => {
 
   let encoder = null;
   let opusHead = null;
+  let effectiveBitrate = useOpus ? OPUS_BITRATE : null;
   if (useOpus) {
     encoder = new OpusScript(SAMPLE_RATE, CHANNEL_COUNT, OpusScript.Application.AUDIO);
     encoder.encoderCTL(OPUS_SET_BITRATE, OPUS_BITRATE);
@@ -236,6 +241,9 @@ wss.on('connection', (socket, request) => {
         bitrateBps,
         droppedPackets: 0,
         clientCount: wss.clients.size,
+        // Reported so the client can see what actually took effect, which may
+        // differ from what it asked for.
+        ...(effectiveBitrate === null ? {} : { opusBitrateBps: effectiveBitrate }),
       }),
     );
   }, 1000);
@@ -259,8 +267,32 @@ wss.on('connection', (socket, request) => {
       );
     } else if (message.type === 'clientInfo') {
       console.log(`mock: client identifies as "${message.name}"`);
+    } else if (message.type === 'setQuality') {
+      applyQuality(message);
     }
   });
+
+  /**
+   * Applies a `setQuality` request, mirroring the phone's behaviour.
+   *
+   * The phone restarts MediaCodec to change bitrate; libopus can do it live
+   * through a CTL, so this is simpler than the real thing — but the observable
+   * contract is identical: the request is clamped, and the effective value is
+   * reported back in `stats`.
+   */
+  function applyQuality(message) {
+    const requested = message.opusBitrateBps;
+    if (encoder === null || typeof requested !== 'number') {
+      // A PCM listener has no encoder to reconfigure. Record the label so the
+      // log still shows what was asked for.
+      console.log(`mock: preset=${message.preset} (no encoder to reconfigure)`);
+      return;
+    }
+
+    effectiveBitrate = Math.min(MAX_BITRATE, Math.max(MIN_BITRATE, Math.round(requested)));
+    encoder.encoderCTL(OPUS_SET_BITRATE, effectiveBitrate);
+    console.log(`mock: preset=${message.preset} bitrate=${effectiveBitrate}`);
+  }
 
   socket.on('close', () => {
     if (audioTimer !== null) clearTimeout(audioTimer);

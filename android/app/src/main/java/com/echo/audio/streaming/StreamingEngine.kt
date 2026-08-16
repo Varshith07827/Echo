@@ -111,6 +111,19 @@ class StreamingEngine(
     private var opusEncoder: OpusEncoder? = null
 
     /**
+     * Bitrate the encoder should be running at, recomputed once per second by
+     * the stats loop and applied by the capture loop at a packet boundary.
+     *
+     * The indirection exists because `MediaCodec` is not safe to reconfigure
+     * from an arbitrary thread, and `setQuality` arrives on a Ktor connection
+     * coroutine. Routing the request through a volatile field means the codec
+     * is only ever touched by the coroutine that owns it — and it debounces a
+     * burst of requests into at most one restart per second for free.
+     */
+    @Volatile
+    private var desiredOpusBitrateBps: Int = EchoConfig.OPUS_BITRATE_BPS
+
+    /**
      * Codecs clients may negotiate. Opus drops out of the set if the device has
      * no encoder, or if the platform reclaims the codec mid-stream — in which
      * case new clients transparently get PCM instead.
@@ -283,6 +296,12 @@ class StreamingEngine(
 
                 val encoder = opusEncoder
                 if (encoder != null && registry.hasClientsFor(PayloadCodec.OPUS)) {
+                    // Applied here, between packets, because this is the only
+                    // coroutine allowed to touch the codec.
+                    if (encoder.currentBitrateBps != desiredOpusBitrateBps) {
+                        encoder.changeBitrate(desiredOpusBitrateBps)
+                    }
+
                     // The encoder's own presentation timestamp is passed back to
                     // us, so a packet that emerges late still carries the time of
                     // the audio it actually contains rather than the time it was
@@ -340,12 +359,21 @@ class StreamingEngine(
             lastBytes = snapshot.bytesSent
             lastTickMs = now
 
+            // Recomputed here rather than on every setQuality message: a
+            // once-per-second cadence debounces a burst of requests into at
+            // most one encoder restart.
+            desiredOpusBitrateBps =
+                registry.lowestRequestedOpusBitrate() ?: EchoConfig.OPUS_BITRATE_BPS
+
             val dropped = registry.totalDroppedPackets()
+            val effectiveOpusBitrate = opusEncoder?.takeIf { it.isRunning }?.currentBitrateBps
+
             _state.update {
                 it.copy(
                     bitrateBps = bitrate,
                     droppedPackets = dropped,
                     uptimeMs = now - startedAtMs,
+                    opusBitrateBps = effectiveOpusBitrate,
                 )
             }
 
@@ -356,6 +384,7 @@ class StreamingEngine(
                     bitrateBps = bitrate,
                     droppedPackets = dropped,
                     clientCount = registry.clientCount,
+                    opusBitrateBps = effectiveOpusBitrate,
                 ),
             )
         }

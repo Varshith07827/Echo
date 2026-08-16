@@ -23,6 +23,7 @@ object ControlMessage {
         const val BYE = "bye"
         const val PING = "ping"
         const val CLIENT_INFO = "clientInfo"
+        const val SET_QUALITY = "setQuality"
     }
 
     /** Reasons accompanying a [Type.BYE]. */
@@ -78,6 +79,8 @@ object ControlMessage {
         bitrateBps: Int,
         droppedPackets: Long,
         clientCount: Int,
+        /** Effective encoder bitrate; null when nothing is encoding Opus. */
+        opusBitrateBps: Int? = null,
     ): String = JSONObject()
         .put("type", Type.STATS)
         .put("packetsSent", packetsSent)
@@ -85,6 +88,11 @@ object ControlMessage {
         .put("bitrateBps", bitrateBps)
         .put("droppedPackets", droppedPackets)
         .put("clientCount", clientCount)
+        .apply {
+            // Omitted rather than zero, so a client can tell "PCM stream" from
+            // "Opus at 0 kbps", which would be nonsense.
+            if (opusBitrateBps != null) put("opusBitrateBps", opusBitrateBps)
+        }
         .toString()
 
     /** Echoes the client's own clock back so it can compute RTT unambiguously. */
@@ -123,6 +131,15 @@ object ControlMessage {
                 name = json.optString("name").ifBlank { null },
                 userAgent = json.optString("userAgent").ifBlank { null },
             )
+            Type.SET_QUALITY -> Inbound.SetQuality(
+                preset = json.optString("preset").ifBlank { null },
+                // Absent for PCM presets, which have no encoder to reconfigure.
+                opusBitrateBps = if (json.has("opusBitrateBps")) {
+                    json.optInt("opusBitrateBps")
+                } else {
+                    null
+                },
+            )
             else -> Inbound.Unknown
         }
     }.getOrDefault(Inbound.Unknown)
@@ -135,6 +152,7 @@ object ControlMessage {
             val bufferMs: Int?,
         ) : Inbound
         data class ClientInfo(val name: String?, val userAgent: String?) : Inbound
+        data class SetQuality(val preset: String?, val opusBitrateBps: Int?) : Inbound
         data object Unknown : Inbound
     }
 }

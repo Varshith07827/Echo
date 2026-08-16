@@ -249,13 +249,23 @@ private fun MetricsCard(state: HomeUiState) {
 
         state.primaryClient?.let { client ->
             Spacer(Modifier.height(EchoSpacing.md))
+            client.qualityPreset?.let { preset ->
+                EchoDetailRow(label = "Preset", value = preset.replaceFirstChar(Char::uppercase))
+                Spacer(Modifier.height(EchoSpacing.sm))
+            }
             EchoDetailRow(
                 label = "Codec",
                 // Worth showing because it is the one property of the stream
                 // the user cannot hear: 128 kbps Opus and raw PCM sound alike,
                 // but they mean very different things for battery and bandwidth.
                 value = when (client.codec) {
-                    PayloadCodec.OPUS -> "Opus · 128 kbps"
+                    // The effective bitrate, not the default: a listener may
+                    // have requested a lower one, and showing the default would
+                    // contradict what the browser is displaying.
+                    PayloadCodec.OPUS ->
+                        streaming.opusBitrateBps
+                            ?.let { "Opus · ${it / 1000} kbps" }
+                            ?: "Opus"
                     PayloadCodec.PCM_S16LE -> "PCM · uncompressed"
                 },
             )

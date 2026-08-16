@@ -59,6 +59,33 @@ class ClientSession(
     var reportedBufferMs: Int? = null
         private set
 
+    /** Opus bitrate this client asked for, or null if it never asked. */
+    @Volatile
+    var requestedOpusBitrateBps: Int? = null
+        private set
+
+    /** Preset label the client reported, for the phone's display. */
+    @Volatile
+    var qualityPreset: String? = null
+        private set
+
+    /**
+     * Records a `setQuality` request.
+     *
+     * The bitrate is clamped rather than trusted: it arrives from the network,
+     * and an out-of-range value would either make the encoder fail to configure
+     * or produce a stream nothing can play.
+     */
+    fun recordQualityRequest(preset: String?, opusBitrateBps: Int?) {
+        if (!preset.isNullOrBlank()) qualityPreset = preset
+        if (opusBitrateBps != null) {
+            requestedOpusBitrateBps = opusBitrateBps.coerceIn(
+                EchoConfig.OPUS_MIN_BITRATE_BPS,
+                EchoConfig.OPUS_MAX_BITRATE_BPS,
+            )
+        }
+    }
+
     val droppedPackets: Long get() = dropped.get()
 
     /** Frames awaiting delivery, for the writer coroutine to consume. */

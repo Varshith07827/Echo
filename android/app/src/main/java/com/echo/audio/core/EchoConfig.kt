@@ -66,6 +66,15 @@ object EchoConfig {
      */
     const val OPUS_BITRATE_BPS: Int = 128_000
 
+    /**
+     * Bounds for a client-requested bitrate (PROTOCOL.md §4.2). Requests arrive
+     * from the network and are clamped, never trusted: below ~24 kbps stereo
+     * music is genuinely unpleasant, and above 256 kbps Opus gains nothing
+     * audible while giving up the bandwidth saving that is the point.
+     */
+    const val OPUS_MIN_BITRATE_BPS: Int = 24_000
+    const val OPUS_MAX_BITRATE_BPS: Int = 256_000
+
     /** mDNS service type used for zero-configuration discovery. */
     const val NSD_SERVICE_TYPE: String = "_echo-audio._tcp."
     const val NSD_SERVICE_NAME: String = "Echo"

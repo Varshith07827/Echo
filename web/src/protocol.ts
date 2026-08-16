@@ -59,6 +59,12 @@ export interface ServerStats {
   readonly bitrateBps: number;
   readonly droppedPackets: number;
   readonly clientCount: number;
+  /**
+   * Effective encoder bitrate — what the phone actually applied, which may
+   * differ from what this client requested when several listeners disagree.
+   * Absent on PCM streams.
+   */
+  readonly opusBitrateBps?: number;
 }
 
 /** A decoded audio packet: header fields plus the still-encoded PCM payload. */
@@ -205,4 +211,11 @@ export function encodePing(
 
 export function encodeClientInfo(name: string, userAgent: string): string {
   return JSON.stringify({ type: 'clientInfo', name, userAgent });
+}
+
+export function encodeSetQuality(preset: string, opusBitrateBps: number | null): string {
+  const payload: Record<string, unknown> = { type: 'setQuality', preset };
+  // Omitted for PCM presets, where there is no encoder to reconfigure.
+  if (opusBitrateBps !== null) payload['opusBitrateBps'] = opusBitrateBps;
+  return JSON.stringify(payload);
 }

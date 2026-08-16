@@ -24,7 +24,8 @@ import {
 /** Messages the main thread sends in. */
 type InboundMessage =
   | { type: 'audio'; channels: Float32Array[] }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'configure'; targetMs: number; minTargetMs: number; maxTargetMs: number };
 
 /** Messages sent back out. */
 export interface WorkletStatsMessage {
@@ -33,6 +34,7 @@ export interface WorkletStatsMessage {
   targetMs: number;
   underruns: number;
   overflows: number;
+  resyncs: number;
   playing: boolean;
 }
 
@@ -66,6 +68,8 @@ class EchoProcessor extends AudioWorkletProcessor {
         this.buffer.push(message.channels);
       } else if (message.type === 'reset') {
         this.buffer.reset();
+      } else if (message.type === 'configure') {
+        this.buffer.configure(message.targetMs, message.minTargetMs, message.maxTargetMs);
       }
     };
   }
