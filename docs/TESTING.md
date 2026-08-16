@@ -23,7 +23,9 @@ faults these are looking for.
 The tests import the **compiled** artifact from `assets/web/js/`, so what is
 tested is exactly what ships in the APK.
 
-### Android — `cd android && ./gradlew test`
+### Android — `cd android && ./gradlew testDebugUnitTest`
+
+47 tests across six suites, all passing.
 
 | Suite | Covers |
 | --- | --- |
@@ -39,7 +41,20 @@ decoder, because the real decoder is the TypeScript client. A round-trip test
 would pass happily even if both ends agreed on a layout that differs from the
 spec.
 
-> These have not been executed — the Android app has never been compiled.
+**If `./gradlew` is missing**, the wrapper JAR is not committed. Either let
+Android Studio generate it, or run Gradle directly — Android Studio's bundled
+JDK works and needs no separate install:
+
+```bash
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+  ~/.gradle/wrapper/dists/gradle-8.13-bin/*/gradle-8.13/bin/gradle testDebugUnitTest
+```
+
+Gradle prints no counts on success. To see them:
+
+```bash
+grep -ho 'tests="[0-9]*"' android/app/build/test-results/testDebugUnitTest/*.xml
+```
 
 ## Manual test checklist
 

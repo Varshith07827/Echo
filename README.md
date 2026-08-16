@@ -57,15 +57,21 @@ shows which one you got in its Quality tile; the phone shows it in the Codec row
 | Wire protocol | Implemented, specified in [`shared/protocol/PROTOCOL.md`](shared/protocol/PROTOCOL.md) |
 | Browser client | Implemented and tested — jitter buffer under unit test; PCM *and* Opus playback verified against a protocol-accurate mock server |
 | Codec negotiation | Verified end to end, including backwards compatibility with clients that predate it |
-| Android app | Compiles; produces a debug APK. **Not yet verified on a physical device.** |
+| Android app | Compiles, produces a debug APK, **54/54 unit tests pass**. Not yet verified on a physical device. |
+
+```
+Android   47 tests   AssetPath 8 · ClientRegistry 5 · ClientSession 8
+                     AudioPacket 6 · ControlMessage 12 · PayloadCodec 8
+Browser    7 tests   jitter buffer
+                                                    54 passed, 0 failed
+```
 
 > [!IMPORTANT]
-> The Android app builds, but it has not been run against real audio on a phone.
-> Unit tests (`./gradlew test`) have not been executed either. Everything the
-> browser does is verified against a protocol-accurate mock; everything the
-> phone does — playback capture, MediaProjection consent, the foreground
-> service, the `MediaCodec` Opus encoder — is still unproven on hardware.
-> Work through [docs/TESTING.md](docs/TESTING.md) before trusting it.
+> The unit tests pass and the app builds, but it has not been run against real
+> audio on a phone. Everything reachable without hardware is verified; the parts
+> that need a device — playback capture, MediaProjection consent, the foreground
+> service, and the `MediaCodec` Opus encoder — remain unproven. Work through
+> [docs/TESTING.md](docs/TESTING.md) before trusting it.
 
 ## Repository layout
 
