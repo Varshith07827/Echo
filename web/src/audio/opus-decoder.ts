@@ -95,12 +95,9 @@ export class OpusStreamDecoder {
       numberOfChannels: this.config.channelCount,
     };
 
-    const head = this.config.opusHead;
-    if (head !== undefined && head.length > 0) {
-      const withDescription: AudioDecoderConfig = {
-        ...base,
-        description: decodeOpusHead(head),
-      };
+    const description = this.describeHeader();
+    if (description !== null) {
+      const withDescription: AudioDecoderConfig = { ...base, description };
       try {
         const support = await AudioDecoder.isConfigSupported(withDescription);
         if (support.supported === true) {
@@ -114,6 +111,24 @@ export class OpusStreamDecoder {
     }
 
     decoder.configure(base);
+  }
+
+  /**
+   * The validated OpusHead to configure with, or null to configure without one.
+   *
+   * Returning null costs only the encoder's pre-skip — a few milliseconds of
+   * artefact at the very start — whereas passing a malformed header produces a
+   * decoder that configures cleanly and then fails on every packet.
+   */
+  private describeHeader(): Uint8Array | null {
+    const head = this.config.opusHead;
+    if (head === undefined || head.length === 0) return null;
+
+    const decoded = decodeOpusHead(head);
+    if (decoded === null) {
+      console.warn('Echo: server sent an unrecognised OpusHead; decoding without pre-skip.');
+    }
+    return decoded;
   }
 
   /**
@@ -147,13 +162,12 @@ export class OpusStreamDecoder {
     // reset() returns the decoder to unconfigured, so it must be configured
     // again before the next packet.
     decoder.reset();
+    const description = this.describeHeader();
     decoder.configure({
       codec: 'opus',
       sampleRate: this.config.sampleRate,
       numberOfChannels: this.config.channelCount,
-      ...(this.config.opusHead !== undefined && this.config.opusHead.length > 0
-        ? { description: decodeOpusHead(this.config.opusHead) }
-        : {}),
+      ...(description === null ? {} : { description }),
     });
   }
 

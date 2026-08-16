@@ -82,9 +82,17 @@ but will drain the battery faster and is unlikely to behave well over a shared
 hotspot.
 
 One asymmetry worth knowing: capability detection is optimistic. A browser can
-report Opus as supported and still fail to configure the decoder. Echo handles
-this by dropping Opus from its offer and reconnecting on PCM, so the failure
-costs a brief gap rather than silence — but the gap is real.
+report Opus as supported, configure a decoder successfully, and *still* fail on
+the first packet. Echo handles this by dropping Opus from its offer and
+reconnecting on PCM, so the failure costs a brief gap rather than silence — but
+the gap is real.
+
+That path is not theoretical: it is exactly what happened the first time the app
+ran on a device. Android's MediaCodec returns the Opus header wrapped in an
+`AOPUSHDR` container, and `AudioDecoder` accepts the wrapper without complaint
+before failing on every packet. Both ends now guard against it — the phone
+unwraps the container, and the browser validates the magic before trusting a
+header — but it is a good illustration of why the fallback exists.
 
 ## 5. Clock drift is corrected by discarding audio
 
@@ -127,7 +135,20 @@ Without it, doze throttles the capture loop and the stream stutters as soon as
 the phone is put down. This is a real battery cost and is why the notification
 carries a one-tap Stop.
 
-## 10. The Android app is unverified
+## 10. The Android app has only been run on an emulator
 
-It has never been compiled or run on a device. See the note in the
-[README](../README.md) and the checklist in [TESTING.md](TESTING.md).
+It builds, installs, launches, captures, serves and streams — verified on an
+Android 17 emulator, with a real browser decoding Opus from it. What that does
+**not** cover:
+
+- **Real audio content.** The emulator captures silence, so the pipeline is
+  proven to carry packets, not music. Anything that only shows up with real
+  signal — clipping, channel mapping, encoder quality — is untested.
+- **Physical hardware.** Battery drain, thermal behaviour, Wi-Fi throughput and
+  the actual latency over a real network are all unmeasured. The emulator's
+  audio pipeline is slower than a real device's, so its latency figures are
+  pessimistic rather than representative.
+- **Nothing Phone (3a) specifically**, or any Snapdragon Opus encoder. The one
+  exercised was the emulator's software `c2.android.opus.encoder`.
+
+See the checklist in [TESTING.md](TESTING.md).

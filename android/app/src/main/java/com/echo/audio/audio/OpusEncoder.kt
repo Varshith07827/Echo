@@ -41,6 +41,7 @@ class OpusEncoder(
          */
         private const val INPUT_TIMEOUT_US = 2_000L
 
+
         /** Whether this device can encode Opus at all. */
         fun isSupported(): Boolean = runCatching {
             val format = MediaFormat.createAudioFormat(
@@ -244,7 +245,7 @@ class OpusEncoder(
             // that follow are pre-skip and seek pre-roll, which a live stream
             // does not need.
             if (opusHead == null && bufferInfo.size > 0) {
-                opusHead = buffer.copyRange(bufferInfo.offset, bufferInfo.size)
+                opusHead = OpusCodecConfig.extractOpusHead(buffer.copyRange(bufferInfo.offset, bufferInfo.size))
             }
             return
         }
@@ -259,7 +260,7 @@ class OpusEncoder(
     private fun captureCodecConfig(format: MediaFormat) {
         if (opusHead != null) return
         val csd = runCatching { format.getByteBuffer("csd-0") }.getOrNull() ?: return
-        opusHead = csd.copyRange(csd.position(), csd.remaining())
+        opusHead = OpusCodecConfig.extractOpusHead(csd.copyRange(csd.position(), csd.remaining()))
     }
 
     /** Feeds silence until the encoder yields its configuration data. */
@@ -285,4 +286,6 @@ class OpusEncoder(
         duplicate.get(bytes, 0, length)
         return bytes
     }
+
+
 }

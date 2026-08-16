@@ -38,8 +38,12 @@ class NsdAdvertiser(context: Context) {
 
         val registrationListener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
-                // Android may rename on collision (e.g. "Echo (2)"); log what stuck.
-                EchoLog.i(TAG, "Registered as ${info.serviceName}${info.serviceType}")
+                // Android may rename on collision (e.g. "Echo (2)"); log what
+                // stuck. serviceType comes back null in the registration
+                // callback on some versions, so fall back to what we asked for
+                // rather than printing "Echonull".
+                val type = info.serviceType ?: EchoConfig.NSD_SERVICE_TYPE
+                EchoLog.i(TAG, "Registered as ${info.serviceName}.$type")
             }
 
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {

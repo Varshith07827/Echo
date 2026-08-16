@@ -40,7 +40,7 @@ tested is exactly what ships in the APK.
 
 ### Android — `cd android && ./gradlew testDebugUnitTest`
 
-58 tests across seven suites, all passing.
+64 tests across eight suites, all passing.
 
 | Suite | Covers |
 | --- | --- |
@@ -50,6 +50,7 @@ tested is exactly what ships in the APK.
 | `ClientSessionTest` | Drop-oldest back-pressure, drop accounting, client metadata |
 | `ClientRegistryTest` | Per-codec fan-out, `hasClientsFor`, `hello`-before-audio ordering |
 | `QualityRequestTest` | Bitrate clamping, lowest-request-wins across listeners |
+| `OpusCodecConfigTest` | Unwrapping MediaCodec's `AOPUSHDR` container, from bytes captured on a device |
 | `AssetPathTest` | Path-traversal rejection — the only untrusted-input boundary |
 
 `AudioPacket` is asserted byte by byte rather than round-tripped through a Kotlin
@@ -71,6 +72,28 @@ Gradle prints no counts on success. To see them:
 ```bash
 grep -ho 'tests="[0-9]*"' android/app/build/test-results/testDebugUnitTest/*.xml
 ```
+
+## Running on an emulator
+
+Most of the checklist below can be worked through without a phone. Android
+Studio's bundled tools are enough:
+
+```bash
+~/Library/Android/sdk/emulator/emulator -avd <your-avd> &
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.echo.audio.debug/com.echo.audio.MainActivity
+```
+
+To reach the emulator's server from a browser on the host, forward the port —
+the emulator's own IP (10.0.2.x) is not routable from outside it:
+
+```bash
+adb forward tcp:8080 tcp:8080
+```
+
+Then open <http://localhost:8080>. `adb logcat | grep Echo/` shows the server
+side. Note the emulator captures **silence**, so this proves the pipeline
+carries packets, not that it carries music.
 
 ## Manual test checklist
 

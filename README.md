@@ -71,22 +71,26 @@ shows which one you got in its Quality tile; the phone shows it in the Codec row
 | Browser client | Implemented and tested — jitter buffer under unit test; PCM *and* Opus playback verified against a protocol-accurate mock server |
 | Codec negotiation | Verified end to end, including backwards compatibility with clients that predate it |
 | Automatic bitrate | Verified against a mock link capped at 64 kbps: converges and holds |
-| Android app | Compiles, produces a debug APK, **81/81 unit tests pass**. Not yet verified on a physical device. |
+| Android app | **Runs.** Installed and driven on an Android 17 emulator: capture starts, the server binds, a browser plays Opus from it. |
 
 ```
-Android   58 tests   AssetPath 8 · ClientRegistry 5 · ClientSession 8
+Android   64 tests   AssetPath 8 · ClientRegistry 5 · ClientSession 8
                      AudioPacket 6 · ControlMessage 15 · PayloadCodec 8
-                     QualityRequest 8
+                     QualityRequest 8 · OpusCodecConfig 6
 Browser   23 tests   jitter buffer 11 · adaptive bitrate 12
-                                                    81 passed, 0 failed
+                                                    87 passed, 0 failed
 ```
+
+Verified on-device: MediaProjection consent, the foreground service and its
+capture indicator, `AudioPlaybackCapture` starting at 48 kHz, the Ktor server
+binding, interface selection preferring `wlan0`, QR rendering, mDNS registration,
+and a real browser decoding Opus end to end from the real encoder.
 
 > [!IMPORTANT]
-> The unit tests pass and the app builds, but it has not been run against real
-> audio on a phone. Everything reachable without hardware is verified; the parts
-> that need a device — playback capture, MediaProjection consent, the foreground
-> service, and the `MediaCodec` Opus encoder — remain unproven. Work through
-> [docs/TESTING.md](docs/TESTING.md) before trusting it.
+> Still unverified: **real audio content**. The emulator captures silence, so the
+> pipeline has been proven to carry packets but not yet to carry music, and
+> nothing has run on physical hardware. Battery, thermals and Wi-Fi behaviour are
+> all untested. Work through [docs/TESTING.md](docs/TESTING.md) on a real phone.
 
 ## Repository layout
 

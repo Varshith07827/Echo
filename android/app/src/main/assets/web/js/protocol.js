@@ -16,14 +16,43 @@ export const CodecToken = {
     [PayloadType.PCM_S16LE]: 'pcm',
     [PayloadType.OPUS]: 'opus',
 };
-/** Decodes the base64 `opusHead` into the bytes `AudioDecoder` wants. */
+/**
+ * Decodes the base64 `opusHead` into the bytes `AudioDecoder` wants, or returns
+ * null if it is not a usable RFC 7845 Identification Header.
+ *
+ * The validation is not paranoia. `AudioDecoder` accepts a malformed
+ * description from both `isConfigSupported` and `configure` without complaint,
+ * and only fails once audio flows — with an opaque "Decoding error" that gives
+ * no hint the header was the problem. Android's MediaCodec really does hand back
+ * an 83-byte vendor wrapper rather than the 19-byte header, so this case is
+ * real, not hypothetical. Checking the magic here turns a silent stream into a
+ * decoder configured without pre-skip, which merely costs a few milliseconds of
+ * artefact at the start.
+ */
 export function decodeOpusHead(base64) {
-    const binary = atob(base64);
+    let binary;
+    try {
+        binary = atob(base64);
+    }
+    catch {
+        return null;
+    }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
     }
-    return bytes;
+    return isOpusHead(bytes) ? bytes : null;
+}
+/** RFC 7845 §5.1: 19 bytes minimum, beginning with the ASCII magic. */
+function isOpusHead(bytes) {
+    const MAGIC = 'OpusHead';
+    if (bytes.length < 19)
+        return false;
+    for (let i = 0; i < MAGIC.length; i++) {
+        if (bytes[i] !== MAGIC.charCodeAt(i))
+            return false;
+    }
+    return true;
 }
 export class ProtocolError extends Error {
 }
